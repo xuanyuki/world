@@ -248,6 +248,7 @@ function initZoom(canvas) {
   }
   player.addEventListener("fullscreenchange", () => setExpanded(document.fullscreenElement === player));
   player.addEventListener("keydown", event => {
+    if(event.isComposing || event.defaultPrevented)return;
     if (event.key === "Escape" && expanded && document.fullscreenElement !== player) {
       event.preventDefault();
       setExpanded(false);
@@ -264,9 +265,16 @@ function initZoom(canvas) {
   plus.addEventListener("click", increase);
   reset.addEventListener("click", home);
   canvas.tabIndex = 0;
-  canvas.setAttribute("aria-keyshortcuts", "Plus Minus 0 ArrowUp ArrowDown ArrowLeft ArrowRight Escape F");
+  canvas.setAttribute("aria-keyshortcuts", "Plus Minus 0 ArrowUp ArrowDown ArrowLeft ArrowRight Escape F L Space");
   canvas.addEventListener("keydown", event => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.defaultPrevented) return;
+    if (!event.shiftKey && (event.key===" " || event.key.toLowerCase()==="l")) {
+      const control=document.getElementById(event.key===" "?"play":"latest");
+      if(!control)return;
+      event.preventDefault();
+      if(!event.repeat)control.click();
+      return;
+    }
     if (event.key === "Escape" && expanded) return;
     const d = event.shiftKey ? 96 : 32;
     switch (event.key) {

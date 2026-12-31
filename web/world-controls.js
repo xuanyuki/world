@@ -67,8 +67,12 @@ function syncPlace(animate=false,manual=false){
   const row=islandView.harbor=observedHarbor(minute);
   const previous=activePlace;
   activePlace=row?placeChoice:"main";
-  menu.hidden=!row;
-  player.classList.toggle("hasWorld",!!row);
+  // A drag can cross the first multi-island record. Reserve the same height
+  // without offering destinations that did not exist in the selected frame.
+  const hasPlaces=!!(row || data.harbor?.length || dateHome().harbor?.length);
+  menu.hidden=!hasPlaces;
+  player.classList.toggle("hasWorld",hasPlaces);
+  player.classList.toggle("singleIsland",hasPlaces && !row);
   player.classList.toggle("chartView",activePlace==="map");
   player.classList.toggle("neighbor",activePlace==="west"||activePlace==="east");
   player.classList.toggle("reviewSky",!!show && activePlace==="main" && !following);
@@ -86,7 +90,11 @@ function syncPlace(animate=false,manual=false){
   text("season",[activePlace==="main"?"":placeNames[activePlace],seasons[season],skyNames[f[8]],
     festival?.name,show?.title].filter(Boolean).join(" · "));
   renderHarborTrend(activePlace,minute,data);
-  if(!row){lastFigureKey="";return}
+  if(!row){
+    lastFigureKey="";
+    if(hasPlaces)text("placeBrief","这段记录只有灯塔岛");
+    return;
+  }
   const [,pine,broad,marsh,dune,reef,flat,exposed,fish,families,houses,damaged,food,crop,
     caught,eaten,trade,waste,coins,wood,logged,repaired,built,boats,stalls,hazard]=row;
   const transfer=activePlace==="east"?townTransferAt(data,row[0]):undefined;

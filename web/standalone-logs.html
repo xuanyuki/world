@@ -5,7 +5,8 @@
 <title>守塔日志 · 潮汐岛</title>
 <style>
 :root{color-scheme:light dark;--bg:#f1f4f2;--paper:#fff;--ink:#172f32;--dim:#536b70;--line:#dbe4e2;--sea:#006d66;--wash:#e4f3ee;--warn:#99471b;--gold:#be772c}
-@media(prefers-color-scheme:dark){:root{--bg:#10191d;--paper:#162428;--ink:#e2eeeb;--dim:#a2b9bc;--line:#304348;--sea:#80dfca;--wash:#203e3c;--warn:#ffbb85;--gold:#ffbc6f}}
+:root[data-mode="light"]{color-scheme:light}
+:root[data-mode="dark"]{color-scheme:dark;--bg:#10191d;--paper:#162428;--ink:#e2eeeb;--dim:#a2b9bc;--line:#304348;--sea:#80dfca;--wash:#203e3c;--warn:#ffbb85;--gold:#ffbc6f}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,'Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1072px;margin:auto;padding:0 24px 20px;height:100vh;height:100dvh;min-height:490px;display:flex;flex-direction:column}
 header,.row,form,label,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{padding:23px 0 19px;gap:14px}h1{margin:0;font:700 25px/1.4 'Songti SC',SimSun,serif;letter-spacing:.09em}svg,a,label{color:var(--sea)}.push{margin-left:auto}small,.muted,time,footer{color:var(--dim);font-size:13px}
@@ -80,6 +81,15 @@ button,input,select{font:inherit;color:inherit;background:var(--paper);border:1p
 </main>
 <script>
 'use strict';
+function syncLogTheme(){
+  let mode;
+  try{mode=localStorage.getItem("tide.theme")}catch{}
+  document.documentElement.dataset.mode=["light","dark"].includes(mode)?mode:
+    matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
+}
+syncLogTheme();
+window.addEventListener("storage",event=>{if(event.key==="tide.theme")syncLogTheme()});
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",syncLogTheme);
 // Shared with the main journal's display rules. Server filtering is authoritative.
 const logCategoryRules = [
   ["节庆节气", /^(节日|节气|节庆|第 *[0-9]+ *轮 *· *入)/],

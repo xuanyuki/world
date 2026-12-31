@@ -27,11 +27,19 @@ let index = latestIndex(), following = true, playing = false, missed = false;
 let moving = !matchMedia("(prefers-reduced-motion: reduce)").matches;
 let phase = 0, windPhase = 0, played = 0, loop = null;
 let reel=null, pendingPacket=null, frozen=false;
-document.documentElement.dataset.mode = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+let preferredTheme;
+try{preferredTheme=localStorage.getItem("tide.theme")}catch{}
+document.documentElement.dataset.mode = ["light","dark"].includes(preferredTheme)
+  ? preferredTheme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 byId("theme").onclick = () => {
   const root = document.documentElement;
   root.dataset.mode = root.dataset.mode === "dark" ? "light" : "dark";
+  try{localStorage.setItem("tide.theme",root.dataset.mode)}catch{}
 };
+if(typeof window!=="undefined")window.addEventListener?.("storage",event=>{
+  if(event.key==="tide.theme" && ["light","dark"].includes(event.newValue))
+    document.documentElement.dataset.mode=event.newValue;
+});
 function currentFrame() {
   return data.frames[index];
 }
@@ -1220,15 +1228,33 @@ function number(id, v, unit = "") {
     b.append(small);
   }
 }
+function liveIsStale(){
+  return isNow() && (missed || pulseAt==null || Date.now()/1000-pulseAt>7);
+}
 function updateStatus() {
   const status = byId("status");
-  const age=pulseAt!=null?Date.now()/1000-pulseAt:Infinity;
-  const stale = isNow() && (missed || age>7);
-  status.classList.toggle("warn",stale || ["stopped","low_disk","incomplete"].includes(data.status));
-  status.textContent = reel ? (reel.loading?"读档中":reel.error?"读档失败":reel.done?"回放结束":!playing?"已暂停":reel.wait?"等待记录":frozen?"定格回放":"回放中")
+  const stale=liveIsStale(), waiting=pulseAt!=null || missed;
+  const review=!following || frozen || playing || !!reel;
+  const archive=!live && onlineDates();
+  const label = reel ? (reel.loading?"读档中":reel.error?"读档失败":reel.done?"回放结束":!playing?"已暂停":reel.wait?"等待记录":frozen?"定格回放":"回放中")
     : !following?"回看中":({completed:"已封存",stopped:"已停止",low_disk:"存档空间不足",incomplete:"观测中断"})[data.status]
-    || (stale ? (pulseAt!=null || missed?"等待更新":"正在连接") : !live ? "离线快照" : "实时观测");
+    || (stale ? (waiting?"等待更新":"正在连接") : !live ? "离线快照" : frozen?"画面定格":"实时观测");
+  if(status.textContent!==label)status.textContent=label;
+  status.classList.toggle("warn",stale || !!reel?.error || ["stopped","low_disk","incomplete"].includes(data.status));
+  status.classList.toggle("review",review || !isNow());
   status.title = isNow() && !stale ? `${transport} · ${hhmmss(pulseAt)}` : "";
+
+  const button=byId("latest"), caption=byId("nowText");
+  const mode=archive || (isRunning() && review)?"return":!isRunning()?"end":
+    stale?(waiting?"retry":"connect"):"live";
+  const name={return:"回到实时",end:"末帧",retry:"等待更新",connect:"连接中",live:"实时"}[mode];
+  if(caption.textContent===name)return;
+  const hint={return:"回到实时并跟随新记录",end:"跳到最后一帧",retry:"等待更新，点击重新连接",
+    connect:"连接中，点击重试",live:"实时观测，跟随最新记录"}[mode];
+  caption.textContent=name;
+  button.setAttribute("data-mode",mode);
+  button.setAttribute("aria-label",hint);
+  button.title=`${hint}（画布按 L）`;
 }
 // One island date is four world ticks. Packet frame positions are sparse and
 // may change with each live update. Keep the playhead in absolute tick units.
@@ -1390,8 +1416,10 @@ function holdLivePacket(next){
   return true;
 }
 function replayLabel(){
-  play.setAttribute("aria-label",play.title=playing?"暂停回放":reel?.done?"重新播放":reel?"继续回放":
-    frozen?"定格回放，每天只看末帧":"按日快放");
+  const action=playing?"暂停回放":reel?.done?"重新播放":reel?"继续回放":
+    frozen?"定格回放，每天只看末帧":"按日快放";
+  play.setAttribute("aria-label",action);
+  play.title=`${action}（画布按空格）`;
   play.classList.toggle("playing",playing);
   const info=byId("replayInfo");
   if(!info)return;
@@ -1697,6 +1725,7 @@ function switchFreeze(on){
     if(run && !reel.error)setPlaying(true);
   }
   toggleMotion(true);
+  updateStatus();
 }
 function leaveReplay(){
   if(!reel)return;
@@ -1736,8 +1765,20 @@ if(byId("cueJump"))byId("cueJump").onclick=()=>{
 };
 byId("latest").onclick=()=>{
   if(!live && onlineDates()){location.assign("/");return}
-  const home=dateHome();
-  seek(home.frames.length-1,false,true);
+  // A cancelled archive request must not apply its camera cue to a later replay.
+  linkedResident=-1;
+  selectedLog=null;
+  const thaw=isRunning() && frozen, wasReplaying=!!reel;
+  if(thaw){
+    frozen=false;
+    moving=!matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  seek(dateHome().frames.length-1,false,true);
+  if(thaw){
+    changeRate(rate);
+    if(!wasReplaying)toggleMotion();
+  }
+  if(typeof connect==="function" && liveIsStale())connect();
   if(onlineDates() && typeof history!=="undefined" && location.search){
     const url=new URL(location.href);
     url.searchParams.delete("minute");url.searchParams.delete("note");url.searchParams.delete("follow");
@@ -1753,10 +1794,15 @@ if(byId("peopleBack"))byId("peopleBack").onclick=()=>{
 function refreshFrame(pulse = false) {
   if (!pulse) islandDayNav.sync();
   const f = currentFrame(), m = f[0];
-  const elapsed=isNow() && pulseAt!=null ? Math.max(0, Math.floor(pulseAt-data.start)) : seconds(m);
   syncTimelineClock();
-  text("span",`已观测 ${span(elapsed)}`);
   updateStatus();
+  if(!reel){
+    const behind=Math.max(0,seconds(data.frames.at(-1)[0])-seconds(m));
+    const elapsed=isNow() && pulseAt!=null ? Math.max(0, Math.floor(pulseAt-data.start)) : seconds(m);
+    const progress=following?`已观测 ${span(elapsed)}`:`${live?"距最新":"距末帧"} ${span(behind)}`;
+    text("span",progress);
+    byId("span").classList.toggle("behind",!following);
+  }
   if (pulse && islandView) return;
   const previous = islandView?.minute,previousShow=islandView?.show,previousClimate=islandView?.climate;
   prepareIsland(f);
@@ -1779,15 +1825,15 @@ function refreshFrame(pulse = false) {
   text("cycle",`第 ${cycle} 轮 · ${data.speed ?? 1}×`);
   text("islandClock",`岛上 ${hhmmss(clock)}`);
   text("tide",`潮位 ${f[9]}%`);
-  text("begin",labelAt(data.frames[0][0]));text("end",labelAt(data.frames.at(-1)[0]));
-  text("nowText",isRunning()||onlineDates()?"实时":"末帧");
   if(reel){
+    byId("span").classList.toggle("behind",false);
     replayPosition();
   }else{
+    text("begin",labelAt(data.frames[0][0]));text("end",labelAt(data.frames.at(-1)[0]));
     range.max = latestIndex();
     range.value = index;
     range.style.setProperty("--portion",`${100*index/Math.max(1,latestIndex())}%`);
-    range.setAttribute("aria-valuetext",labelAt(m));
+    range.setAttribute("aria-valuetext",following?labelAt(m):`${labelAt(m)}，${byId("span").textContent}`);
   }
   play.disabled=!reel && !data.dailyFrames && latestIndex()===0;
   replayLabel();

@@ -63,4 +63,17 @@ delete data.catchFrom;
 delete data.routines;
 assert.doesNotMatch(view(16)["流通"],/灯塔岛/);
 assert.doesNotMatch(trend(),/转出|转给灯塔岛/);
+// A mixed volume keeps the place strip when seeking before the first port.
+// The requested town returns automatically once a port record exists again.
+data.harborFrom=4;
+view(0);
+assert.equal(byId("places").hidden,false);
+assert.equal(byId("placeBrief").textContent,"这段记录只有灯塔岛");
+assert.equal(run("activePlace"),"main");
+view(4);
+assert.equal(run("activePlace"),"east");
+assert.notEqual(byId("placeBrief").textContent,"这段记录只有灯塔岛");
+data.harbor=[];
+view(0);
+assert.equal(byId("places").hidden,true);
 console.log("东湾镇用粮、外贸和跨岛补给独立结算，粮仓趋势与历史兼容检查通过");
