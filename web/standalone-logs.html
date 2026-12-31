@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>守塔日志 · 潮汐岛</title>
+<style>
+:root{color-scheme:light dark;--bg:#f1f4f2;--paper:#fff;--ink:#172f32;--dim:#536b70;--line:#dbe4e2;--sea:#006d66;--wash:#e4f3ee;--warn:#99471b;--gold:#be772c}
+@media(prefers-color-scheme:dark){:root{--bg:#10191d;--paper:#162428;--ink:#e2eeeb;--dim:#a2b9bc;--line:#304348;--sea:#80dfca;--wash:#203e3c;--warn:#ffbb85;--gold:#ffbc6f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,'Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1072px;margin:auto;padding:0 24px 20px;height:100vh;height:100dvh;min-height:490px;display:flex;flex-direction:column}
+header,.row,form,label,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{padding:23px 0 19px;gap:14px}h1{margin:0;font:700 25px/1.4 'Songti SC',SimSun,serif;letter-spacing:.09em}svg,a,label{color:var(--sea)}.push{margin-left:auto}small,.muted,time,footer{color:var(--dim);font-size:13px}
+button,input,select{font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:7px;height:38px;padding:0 11px;min-width:0}button,select,label,input[type=checkbox]{cursor:pointer}button:hover:enabled,.entry:hover{background:var(--wash);color:var(--sea)}button:disabled{opacity:.45;cursor:default}:focus-visible{outline:2px solid var(--sea);outline-offset:1px}input[type=checkbox]{appearance:none;margin:0;width:32px;height:19px;padding:2px;background:var(--dim);border:none;border-radius:20px}input[type=checkbox]:before{content:'';display:block;width:15px;height:15px;border-radius:50%;background:var(--paper)}input:checked[type=checkbox]{background:var(--sea)}input:checked:before{margin-left:auto}
+#filters{padding:14px;border:1px solid var(--line);background:var(--paper);border-radius:12px}#year{width:108px}#q{flex:1;min-width:130px}#apply{background:var(--sea);color:var(--paper);border-color:transparent}#apply:hover{opacity:.85}#clear,#first{border-color:transparent;background:transparent;color:var(--sea)}
+#summary{padding:10px 3px;min-height:48px}#status:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--sea)}#status.error{color:var(--warn)}#status.error:before{background:currentColor}#fresh,#retry{height:29px;color:var(--sea);font-size:13px}#sync{color:var(--dim);margin-bottom:8px}#fallback{margin-left:8px}
+#list{overflow:auto;flex:1;background:var(--paper);border:1px solid var(--line);border-radius:12px;overscroll-behavior:contain;overflow-anchor:none;min-height:110px}h2{margin:0;font-size:13px;letter-spacing:.045em;color:var(--sea);background:var(--wash);padding:8px 20px;position:sticky;top:0;z-index:1}.entry{display:grid;grid-template-columns:170px 72px 1fr 18px;gap:14px;align-items:center;padding:15px 20px;text-decoration:none;color:inherit;scroll-margin:42px;outline-offset:-3px}.entry+.entry{border-top:1px solid var(--line)}.entry:after{content:'↗';color:var(--dim)}.entry[aria-current=true]{box-shadow:inset 3px 0 var(--gold);background:var(--wash)}.body{overflow-wrap:anywhere;white-space:pre-wrap;font-size:15px}.tag{font-size:12px;justify-self:start;border:1px solid var(--line);color:var(--dim);border-radius:5px;padding:1px 7px}time{font-family:Consolas,monospace}.empty{text-align:center;color:var(--dim);padding:6vh 12px}footer{padding-top:14px}#jump{gap:6px}#number{width:64px;text-align:center;padding:0 3px}#number::-webkit-inner-spin-button{appearance:none}
+@media(max-width:760px){main{padding:0 10px 10px}header{padding:12px 2px;gap:8px}h1{font-size:21px}#brand{display:none}#filters{padding:9px;gap:6px}select,input,button{padding:0 7px}#filters select,#year{flex:1;width:0}#filters select:first-child,#year{flex:1.6}#q{flex-basis:55%}.entry{grid-template-columns:auto 1fr 18px;padding:12px;gap:5px 10px}.body{grid-row:2;grid-column:1/-1}.entry:after{grid-area:1/3}h2{padding:7px 12px}footer{gap:5px;padding-top:9px}#summary{gap:6px;font-size:12px}#status{font-size:12px}#restore{height:34px}#pageLabel{margin-left:auto}}
+@media(max-width:510px){#jump{width:100%;justify-content:flex-end}#zone{display:none}time:before{content:"北京 "}#filters select{font-size:13px}#summary{min-height:42px;padding:6px 1px}#linkLabel{font-size:13px;gap:5px}header svg{width:25px}#restore{font-size:12px;padding:0 5px}#filters select{padding:0 2px}#q{min-width:95px}#list{border-radius:8px}footer button,#jump input{height:34px}}
+@media(max-width:760px){
+  #filters{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1.17fr) minmax(0,1fr) minmax(0,1fr)}
+  #filters select,#filters #year{width:100%;font-size:13px}
+  #filters #q{width:100%;grid-column:span 2;min-width:0;font-size:16px}
+  #q::placeholder{font-size:13px}
+}
+@media(max-width:355px){
+  #filters{grid-template-columns:minmax(0,1.58fr) minmax(0,1.25fr) repeat(2,minmax(0,1fr));gap:4px;padding:7px}
+  #filters select,#filters #year{font-size:12px;padding:0}
+}
+.watched .tag{color:var(--warn);border-color:var(--gold);font-weight:700}
+.watched .tag:before{content:'★ ';color:var(--gold)}
+#watchBar{gap:6px;font-size:13px;margin-bottom:7px;flex-wrap:nowrap}
+#watchBar button{height:32px;color:var(--sea);flex:none;padding:0 7px}
+#watchBar #fold,#watchBar #off{background:transparent;border-color:transparent;padding:0 2px}
+#fold{font-weight:700}#fold:before{content:'▸ '}#fold[aria-expanded=true]:before{content:'▾ '}
+#chosen{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dim)}
+#latest{flex:none;height:60px;margin-bottom:6px;background:var(--paper);border-radius:8px;border-left:3px solid var(--gold);overflow:auto}
+#latest .entry{padding:7px 12px;min-height:100%;gap:4px 12px;grid-template-columns:172px 88px 1fr 16px}
+#latest time{display:block}#latest .stamp{font-size:12px;color:var(--dim)}#latest .body{font-size:14px}
+#latest p{margin:0;padding:16px 12px;color:var(--dim)}
+#settings{background:var(--paper);color:var(--ink);width:min(390px,94vw);padding:16px;border:1px solid var(--line);border-radius:12px}
+#settings::backdrop{background:#10262c66}#options{display:grid;grid-template-columns:1fr 1fr;margin:12px 0}#options label{min-height:38px}
+@media(max-width:760px){#latest{height:90px}#latest .entry{grid-template-columns:1fr auto 14px;padding:5px 8px;gap:2px 6px}#latest time{font-size:12px}#watchBar{gap:4px;margin-bottom:4px}.watched .tag{padding:1px 4px}}
+@media(max-width:355px){#watchBar button{font-size:12px}#latest time:before{content:''}#latest .stamp{font-size:11px}#latest .tag{font-size:11px}}
+@media(max-width:760px){
+  #filters{grid-template-columns:repeat(6,minmax(0,1fr))}
+  #filters #place,#filters #category{grid-column:span 3}
+  #filters select{grid-column:span 2}
+  #filters #q{grid-column:span 4}
+  #filters button{padding-inline:1px;font-size:13px}
+}
+</style>
+<main>
+<header><svg width="35" height="38" viewBox="0 0 36 38" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 11 18 5l6 6zM13 12v6h10v-6M10 18h16M13 19l-2 10m12-10 2 10M18 23v2M3 30q4-3 8 0t8 0 8 0 6 0M4 35q4-3 8 0t8 0 8 0 5 0"/><path stroke="var(--gold)" d="M18 14v1M4 12l5 2m18 0 5-2"/></svg><h1>守塔日志</h1><small id="brand">潮汐岛</small>
+<label id="linkLabel" class="push"><input type="checkbox" role="switch" id="link" autocomplete="off">联动主屏</label><button id="restore" hidden>恢复实时</button></header>
+<button id="viewUpdate" type="button" hidden data-release="__TIDE_VIEW__" style="width:100%;margin:0 0 10px;background:var(--paper);border:1px solid var(--line);color:var(--sea);padding:8px;border-radius:9px;font-size:14px;cursor:pointer">发现新版 · 点击刷新页面</button>
+<div role="status" id="sync" hidden><span id="message"></span><a id="fallback" target="_blank" rel="noopener" hidden>打开海岛 ↗</a></div>
+<form id="filters" role="search">
+<select id="place" aria-label="日志地点">
+            <option value="all">全部地点</option>
+            <option value="main">灯塔岛</option>
+            <option value="east">东湾镇</option>
+            <option value="west">西礁</option>
+            <option value="sea">群岛海域</option>
+            <option value="sky">全岛共用</option>
+          </select>
+<select id="category" aria-label="分类"><option value="">全部分类</option></select>
+<select id="year" aria-label="岛历年"><option value="">岛历年</option></select><select id="month" aria-label="岛历月"><option value="">月</option></select><select id="day" aria-label="岛历日"><option value="">日</option></select>
+<input id="q" type="search" maxlength="200" placeholder="搜索日志关键词" aria-label="关键词"><button id="apply">查询</button><button type="button" id="clear">清空</button>
+</form>
+<div class="row" id="summary"><strong id="count">守塔记录</strong><span class="muted" id="zone">北京时间 · 最新在前</span><button id="fresh" hidden>有新记录</button><span class="push muted" id="status" role="status">读取中</span><button id="retry" hidden>重试</button></div>
+<div id="watchBar" class="row">
+<button id="fold" aria-controls="latest" aria-expanded="true">最新重点</button><span id="chosen"></span>
+<button id="configure" class="push" aria-haspopup="dialog">关注类别</button><button id="off">关闭关注</button>
+</div>
+<section id="latest" aria-label="重点记录，北京时间"></section>
+<dialog id="settings" aria-labelledby="settingsTitle"><strong id="settingsTitle">关注类别</strong>
+<div id="options"></div><div class="row"><button id="defaults">恢复默认</button><button class="push" id="cancel">取消</button><button id="save">确定</button></div></dialog>
+<section id="list" aria-label="日志列表，时间为北京时间" tabindex="0"></section>
+<footer><button id="first">首页</button><button id="prev">上一页</button><button id="next">下一页</button><span id="pageLabel"></span>
+<form id="jump" class="push">跳至<input type="number" min="1" required id="number" aria-label="页码">页<button>前往</button></form></footer>
+</main>
+<script>
+'use strict';
+// Shared with the main journal's display rules. Server filtering is authoritative.
+const logCategoryRules = [
+  ["节庆节气", /^(节日|节气|节庆|第 *[0-9]+ *轮 *· *入)/],
+  ["天象", /^(天象|流星|彗星|极光|日晕|月晕|[日月](偏|全|环)?食|半影月食|雨后彩虹|雨后双虹|太阳雨中[彩双]虹)/],
+  ["小镇", /^(东侧岛|东岛)?[ ·：]*(小镇|镇务|镇上|集市|市集|镇民)/],
+  ["生态", /^(东侧岛|东岛)?[ ·：]*(生态|生境|湿地|红树林)|^岛上有 .*棵树，.*只海鸥|蓝眼泪/],
+  ["气象灾害", /^(气象|灾害|天气|岛上天气|海面阵风|岛上覆雪|积雪融尽|枝头结出冰柱|冰柱消融|台风|龙卷风|暴雨|暴雪|雷暴|海啸|地震|风暴潮|强风掀开|阵风扯落|大浪冲断|海水倒灌|冰雹打坏|强风吹倒|霜冻损伤|干旱枯死|积水淹死|阵风折断)/],
+  ["人物", /^(往来|人物|居民|访客|岛民|守塔人|渔民|游客)|守塔人将/],
+  ["建设", /^建设|木屋|风旗|码头落成|竣工|新建|修建|修缮/],
+  ["动物", /^动物|海鸥|海豹|海豚|海龟|水獭|螃蟹|白鹭|蝴蝶|萤火虫|头鲸|鲸鱼|麻雀|斑鸠|蛎鹬|候鸟/],
+  ["植物", /^植物|棵树|棵幼树|林木|林间|林地|种子|朵花|花期|花丛|枫叶|树苗/],
+  ["航行", /^航行|帆船|渔船|轮船|游艇|快艇|浮标|航船|船只|驶入海湾/],
+  ["小镇", /^(东侧岛|东岛).*小镇/],
+  ["生态", /^(东侧岛|东岛).*生态/],
+];
+function logCategoryOf(body) {
+  const prefix = body.split(" · ", 1)[0];
+  if (prefix === "其他" || logCategoryRules.some(([label]) => label === prefix)) return prefix;
+  return logCategoryRules.find(([, pattern]) => pattern.test(body))?.[0] ?? "其他";
+}
+const $ = id => document.getElementById(id);
+// Filter domains differ from the existing replay camera names.
+function logPlaceOf(body, category=logCategoryOf(body)) {
+  if(body.startsWith("往来 · "))return body.includes("到西礁")?"west":body.includes("到东湾镇")?"east":"main";
+  if (category === "天象" || category === "节庆节气") return "sky";
+  if (category === "小镇" || /东湾|东侧岛|东岛|诊所|鱼市棚|粮仓附楼/.test(body)) return "east";
+  if (body.includes("西礁")) return "west";
+  if (category === "航行" || (category !== "人物" && /游艇|渔船|轮船|快艇|帆船|航船|船只|浮标/.test(body))) return "sea";
+  return "main";
+}
+function placeForNote(content="") {
+  if(content.startsWith("往来 · "))return "all";
+  const domain = logPlaceOf(content);
+  if (domain === "sea") return "all";
+  return domain === "sky" ? "main" : domain;
+}
+const fields = ['place','category','year','month','day','q'];
+const list = $('list'), size = 20;
+let epoch, archives = new Set();
+const categories = ['天象','气象灾害','动物','植物','航行','人物','节庆节气','建设','小镇','生态','其他'];
+const watchKey='tide-island-watch-v1', defaults=['天象','气象灾害','小镇'];
+let watched=defaults, previous=defaults, folded=false, supportsWatch=true, latestKey;
+try {
+  const saved=JSON.parse(localStorage.getItem(watchKey));
+  if(Array.isArray(saved?.categories) && saved.categories.every(c=>categories.includes(c))) {
+    watched=categories.filter(c=>saved.categories.includes(c));
+    if(Array.isArray(saved.previous) && saved.previous.length && saved.previous.every(c=>categories.includes(c))) previous=saved.previous;
+    folded=saved.folded===true;
+  }
+} catch {}
+const choices=categories.map(c=>{
+  const label=element('label',''), box=element('input','');
+  box.type='checkbox';box.value=c;label.append(box,c);$('options').append(label);return box;
+});
+function checkChoices(values){for(const box of choices) box.checked=values.includes(box.value);}
+function watchUI(){
+  const off=!watched.length;
+  $('off').hidden=$('fold').hidden=off;
+  $('latest').hidden=off||folded;
+  $('fold').setAttribute('aria-expanded',String(!folded&&!off));
+  $('chosen').textContent=$('chosen').title=off?'重点关注已关闭':watched.join('、');
+  $('configure').textContent=off?'开启关注':'关注类别';
+}
+function remember(){
+  watchUI();
+  try {localStorage.setItem(watchKey,JSON.stringify({categories:watched,previous,folded}));} catch {}
+}
+function showLatest(event,scope){
+  const key=JSON.stringify([event,scope]);
+  if(key===latestKey) return;
+  latestKey=key;
+  $('fold').textContent=scope;
+  $('latest').replaceChildren(event?entry(event,true):element('p',scope==='最新重点'?'暂无关注记录':scope+' · 暂无匹配记录'));
+  $('latest').scrollTop=0;
+}
+function updateWatch(values){
+  if(!watched.length) folded=false;
+  if(watched.length) previous=watched;
+  watched=values;remember();
+  for(const a of list.querySelectorAll('.entry')) a.classList.toggle('watched',watched.includes(a.dataset.category));
+  latestKey=null;
+  if(!watched.length){$('latest').replaceChildren();return;}
+  $('fold').textContent='最新重点';$('latest').replaceChildren(element('p','等待读取重点记录'));
+  if(!request&&!retry) refresh();
+}
+$('configure').onclick=()=>{checkChoices(watched.length?watched:previous);$('settings').showModal();};
+$('defaults').onclick=()=>checkChoices(defaults);
+$('cancel').onclick=()=>$('settings').close();
+$('save').onclick=()=>{$('settings').close();updateWatch(choices.filter(b=>b.checked).map(b=>b.value));};
+$('off').onclick=()=>updateWatch([]);
+$('fold').onclick=()=>{folded=!folded;remember();};
+watchUI();
+if(watched.length) $('latest').append(element('p','等待读取重点记录'));
+for (const c of categories) $('category').add(new Option(c,c));
+for (const [field,max,unit] of [['month',12,'月'],['day',30,'日']]) {
+  for(let n=1;n<=max;n++) $(field).add(new Option(n+unit,n));
+}
+function years([lo,hi], value=$('year').value) {
+  const select=$('year');
+  if(select.dataset.range===`${lo}-${hi}` && (!value || [...select.options].some(o=>o.value===value))) return;
+  select.dataset.range=`${lo}-${hi}`;
+  select.length=1;
+  if(value && (+value<lo || +value>hi)) select.add(new Option(value+'年',value));
+  for(let y=hi;y>=lo;y--) select.add(new Option(y+'年',y));
+  select.value=value;
+}
+function calendar(minute) {
+  const d=Math.floor(Math.round(minute*6)/4), pad=n=>String(n).padStart(2,'0');
+  return `岛历 ${Math.floor(d/360)+1} 年 ${pad(Math.floor(d/30)%12+1)} 月 ${pad(d%30+1)} 日`;
+}
+function beijing(minute) {
+  return new Date(epoch+Math.round(minute*60)*1000+28800000).toISOString().slice(0,19).replace('T',' ');
+}
+function replay(day,minute,place,note) {
+  const target=archives.has(day)?'/day/'+day:'/';
+  return `${target}?minute=${minute}`+(place==="main"?"":`&island=${place}`)+`&note=${encodeURIComponent(note)}`;
+}
+let channel, pending, selected;
+$('link').checked=false;
+function clearPending(){clearTimeout(pending?.timer);pending=null;}
+function send(type, href, target={}) {
+  clearPending();
+  const id=crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-');
+  $('sync').hidden=false;
+  $('message').textContent='等待主屏回应…';
+  $('fallback').href=href;
+  $('fallback').hidden=true;
+  function fallback(){
+    $('message').textContent='主屏未回应';
+    $('fallback').hidden=false;
+  }
+  pending={id,timer:setTimeout(fallback,2000)};
+  try {
+    if(!channel){
+      channel=new BroadcastChannel('tide-island-replay-v1');
+      channel.onmessage=({data})=>{
+        if(!pending || data?.type!=='ack' || data.id!==pending.id) return;
+        clearPending();
+        $('fallback').hidden=true;
+        $('message').textContent='主屏已回应';
+      };
+    }
+    channel.postMessage({type,id,...target});
+  } catch {fallback();}
+}
+$('link').onchange=()=>{
+  clearPending();
+  $('restore').hidden=!$('link').checked;
+  $('sync').hidden=!$('link').checked;
+  $('fallback').hidden=true;
+  $('message').textContent='点击记录可在主屏回放当天';
+};
+$('restore').onclick=()=>{
+  selected=null;
+  document.querySelectorAll('[aria-current]').forEach(el=>el.removeAttribute('aria-current'));
+  send('live','/');
+};
+function element(tag,text,cls='') {
+  const el=document.createElement(tag);
+  el.textContent=text;el.className=cls;return el;
+}
+function entry([minute,body,day],highlight=false){
+    const date=calendar(minute), category=logCategoryOf(body);
+    const a=element('a','','entry'), time=element('time',beijing(minute));
+    time.dateTime=time.textContent.replace(' ','T')+'+08:00';
+    time.title='北京时间';
+    const place=placeForNote(body);
+    const href=replay(day,minute,place,body), key=JSON.stringify([day,minute,body]);
+    a.title="回放这条记录所在的岛历日";
+    a.href=href;a.target='_blank';a.rel='noopener';
+    a.setAttribute('aria-label',`${date}，北京时间 ${time.textContent}，${category}，${body}`);
+    a.dataset.category=category;
+    a.classList.toggle('watched',watched.includes(category));
+    const stamp=highlight?element('span',date,'stamp'):time;
+    if(highlight) stamp.append(time);
+    a.append(stamp,element('span',category,'tag'),element('span',body,'body'));
+    if(selected===key) a.setAttribute('aria-current','true');
+    a.onclick=e=>{
+      a.href=replay(day,minute,place,body);
+      if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey) return;
+      document.querySelectorAll('[aria-current]').forEach(el=>el.removeAttribute('aria-current'));
+      selected=key;a.setAttribute('aria-current','true');
+      if(!$('link').checked) return;
+      e.preventDefault();send('seek',a.getAttribute('href'),{minute,day,place,note:body});
+    };
+    return a;
+}
+function draw(events) {
+  const fragment=document.createDocumentFragment();
+  let last;
+  if(!events.length) fragment.append(element('p','没有符合条件的记录','empty'));
+  for(const [minute,body,day] of events){
+    const date=calendar(minute);
+    if(last!==date) fragment.append(element('h2',date));
+    last=date;
+    fragment.append(entry([minute,body,day]));
+  }
+  list.replaceChildren(fragment);list.scrollTop=0;
+}
+let filters='', page=1, data=null, request, timer, retry, editing=false;
+function query(){
+  const p=new URLSearchParams();
+  for(const f of fields) if($(f).value.trim() && !(f==='place' && $(f).value==='all')) p.set(f,$(f).value.trim());
+  return p.toString();
+}
+function restoreURL(){
+  const p=new URLSearchParams(location.search);
+  for(const f of fields){
+    let v=p.get(f)||'';
+    if(['year','month','day'].includes(f)) v=/^\d{1,9}$/.test(v)&&+v?String(+v):'';
+    if(f==='year' && v) years([+v,+v],v);
+    $(f).value=v.replaceAll('\0','').slice(0,200);
+    if($(f).selectedIndex===-1) $(f).selectedIndex=0;
+  }
+  const n=p.get('page');
+  load(query(),/^[1-9]\d{0,8}$/.test(n)?+n:1,{},'replace');
+}
+function controls(){
+  const busy=!!request&&!request.poll;
+  $('first').disabled=busy||page===1;
+  $('prev').disabled=busy||!data?.newer;
+  $('next').disabled=busy||!data?.older;
+  $('jump').querySelector('button').disabled=busy||!data?.total;
+  list.setAttribute('aria-busy',String(busy));
+}
+function schedule(){
+  clearTimeout(timer);
+  if(!document.hidden) timer=setTimeout(refresh, retry?30000:page>1||filters?20000:10000);
+}
+function refresh(){
+  if(document.hidden||request) return;
+  return retry ? retry() : load(filters,1,{},'poll');
+}
+function reading(){
+  return list.scrollTop>0 || (document.activeElement!==list && list.contains(document.activeElement)) ||
+    (!getSelection().isCollapsed && list.contains(getSelection().anchorNode));
+}
+async function load(search,n,nav={},mode='push'){
+  const poll=mode==='poll';
+  clearTimeout(timer);request?.abort();
+  const job=request=new AbortController();job.poll=poll;
+  const params=new URLSearchParams('view=calendar'+(search?'&'+search:''));
+  const watch=watched.join(',');
+  if(watch && supportsWatch) params.set('watch',watch);
+  if(!nav.before&&!nav.after && n>1) params.set('page',n);
+  for(const [k,v] of Object.entries(nav)) params.set(k,v);
+  const timeout=setTimeout(()=>job.abort(),9000);
+  const status=$('status');
+  if(!poll) status.textContent='读取中';
+  $('retry').hidden=true;controls();
+  try {
+    const read=()=>fetch('/journal?'+params,{cache:'no-store',signal:job.signal});
+    let response=await read();
+    if(request!==job) return;
+    if(response.status===400 && params.has('watch')){
+      params.delete('watch');response=await read();
+      if(response.ok) supportsWatch=false;
+    }
+    if(request!==job) return;
+    if(response.status===400 && Object.keys(nav).length) return load(search,n,{},mode);
+    if(!response.ok) throw Error();
+    const result=await response.json();
+    if(request!==job) return;
+    // Derive both dates and archive links from this world's clock. Stopped
+    // containers can leave entire volumes absent, even on an older date.
+    if(!Number.isFinite(result.start) || !Array.isArray(result.days)) throw Error();
+    if(epoch!=null && result.start*1000!==epoch) return location.reload();
+    epoch=result.start*1000;
+    archives=new Set(result.days);
+    retry=null;status.className='push muted';
+    years(result.years);
+    status.textContent=(poll?page:result.page??n)>1?'历史浏览':'实时更新';
+    if(watch && watch===watched.join(',')){
+      if('highlight' in result) showLatest(result.highlight,params.has('place')?'全域重点':'最新重点');
+      else showLatest(result.events.find(([,body])=>watched.includes(logCategoryOf(body))),
+        (result.page??n)>1?'本页重点':search?'筛选首页重点':'首页重点');
+    }
+    if(poll && data){
+      const diff=result.total-data.total;
+      const changed=page===1 && JSON.stringify(result.events)!==JSON.stringify(data.events);
+      if(page>1 || reading()){
+        $('fresh').hidden=diff<=0&&!changed;
+        $('fresh').textContent=diff>0?`查看 ${diff} 条新记录`:'查看更新';
+        return;
+      }
+      if(!changed && !diff){data=result;$('fresh').hidden=true;return;}
+    }
+    filters=search;page=result.page??n;data=result;
+    if(page===1 || !Object.keys(nav).length) $('fresh').hidden=true;
+    const pages=Math.max(1,Math.ceil(data.total/size));
+    $('count').textContent=`${data.total} 条`;
+    $('pageLabel').textContent=`第 ${page} / ${pages} 页`;
+    $('number').max=pages;
+    if(!poll || !editing){$('number').value=page;editing=false;}
+    draw(data.events);
+    if(!poll){
+      const url=new URL(location.href);url.search=filters;
+      if(page>1) url.searchParams.set('page',page);
+      if(location.href!==url.href) history[mode+'State'](null,'',url);
+    }
+  } catch {
+    if(request!==job) return;
+    status.className='push muted error';
+    status.textContent=data?'读取失败，保留原页':'日志读取失败';
+    retry=()=>load(search,n,nav,mode);
+    $('retry').hidden=false;
+  } finally {
+    clearTimeout(timeout);
+    if(request===job){request=null;controls();
+      if(!retry && watched.length && watch!==watched.join(',')) refresh();
+      else schedule();}
+  }
+}
+$('retry').onclick=()=>retry?.();
+$('filters').onsubmit=e=>{e.preventDefault();load(query(),1);};
+for(const f of fields.slice(0,-1)) $(f).onchange=()=>load(query(),1);
+$('clear').onclick=()=>{for(const f of fields) $(f).value=f==='place'?'all':'';load('',1);};
+$('fresh').onclick=$('first').onclick=()=>load(filters,1);
+$('next').onclick=()=>load(filters,page+1,{before:data.older});
+$('prev').onclick=()=>page===2?load(filters,1):load(filters,page-1,{after:data.newer});
+$('number').oninput=()=>{editing=true;};
+$('number').onfocus=e=>e.target.select();
+$('jump').onsubmit=e=>{
+  e.preventDefault();const n=+$('number').value;
+  if(data) load(filters,n,n===1?{}:{snapshot:data.newer||data.older});
+};
+document.addEventListener('visibilitychange',()=>{
+  clearTimeout(timer);
+  if(document.hidden){
+    if(request?.poll){request.abort();request=null;}
+  } else refresh();
+});
+window.addEventListener('popstate',restoreURL);
+restoreURL();
+
+;(() => {
+  if(typeof window==="undefined" || !/^https?:$/.test(location.protocol))return;
+  const button=document.getElementById("viewUpdate");
+  if(!button?.dataset?.release)return;
+  const check=async()=>{
+    if(document.hidden || !button.hidden)return;
+    try{
+      const r=await fetch("/health.json",{method:"HEAD",cache:"no-store",redirect:"error"});
+      const version=r.headers.get("X-Tide-View");
+      if(r.ok && version && version!==button.dataset.release)button.hidden=false;
+    }catch{}
+  };
+  button.onclick=()=>location.reload();
+  document.addEventListener("visibilitychange",check);
+  setInterval(check,60000);
+})();
+</script>
+</html>

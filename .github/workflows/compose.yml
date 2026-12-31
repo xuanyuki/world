@@ -1,0 +1,40 @@
+name: Compose
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WORLD_PORT: "18765"
+      COMPOSE_PROJECT_NAME: world-ci
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate Compose and browser scripts
+        run: |
+          docker compose config --quiet
+          for file in web/*.js web/realtime/*.js; do node --check "$file"; done
+      - name: Build image and run isolated tests
+        run: |
+          docker compose build
+          docker compose run --rm --no-deps -v "$PWD/tests:/tests:ro" -e PYTHONPATH=/app/server world python -m unittest discover -s /tests -v
+      - name: Start and verify the dashboard
+        run: |
+          docker compose up -d --wait --wait-timeout 100
+          python3 tests/compose_smoke.py "$RUNNER_TEMP/world-identity.json"
+      - name: Recreate the container and verify saved data
+        run: |
+          docker compose up -d --force-recreate --wait --wait-timeout 100
+          python3 tests/compose_smoke.py "$RUNNER_TEMP/world-identity.json"
+      - name: Collect service logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop test service
+        if: always()
+        run: docker compose down

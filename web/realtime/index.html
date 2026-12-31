@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>潮汐岛 · 守塔日志</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23da5945' d='M5 6h10l-5-5zM6 7h8l2 11H4z'/%3E%3Cpath fill='%23fff0ba' d='M6 10h8v3H6z'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+:root{--page:#f1f7f6;--paper:#fff;--ink:#183848;--muted:#506c75;--line:#cddfdf;--sea:#086f75;--pale:#d7eeea;--lit:#12815b;--gold:#a85325;color-scheme:light}
+:root[data-mode="dark"]{--page:#0e202c;--paper:#152e3c;--ink:#ecf7f2;--muted:#a2c0c8;--line:#304958;--sea:#79dfd6;--pale:#244752;--lit:#76e6ae;--gold:#ffbf82;color-scheme:dark}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit;cursor:pointer}button{border:0;background:transparent;border-radius:10px;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--sea);outline-offset:4px}
+button:hover:not(:disabled){background:var(--pale);color:var(--sea)}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+main{width:min(1456px,94vw);margin:0 auto 60px}
+header,.row,.bar,nav,.sign,.status,.stats,.foot{display:flex;align-items:center}
+header{height:82px;justify-content:space-between}
+h1{font-size:26px;letter-spacing:2px;font-weight:750;margin:0 0 0 9px}
+.sign svg{width:34px;height:40px;stroke:none}
+.sign small{padding:0 0 0 17px;margin-left:17px;border-left:1px solid var(--line);font-size:14px;color:var(--muted)}
+nav{gap:6px}.icon{width:39px;height:39px}
+.status{color:var(--lit);font-size:14px;gap:8px;margin-right:12px}
+.status:before{content:"";height:8px;width:8px;border-radius:50%;background:currentColor}
+.status.warn{color:var(--gold)}
+.moon,[data-mode="dark"] .sun{display:block}.sun,[data-mode="dark"] .moon{display:none}
+.postcard{display:grid;grid-template-columns:minmax(0,1fr) auto;border-radius:17px;overflow:hidden;background:var(--paper);box-shadow:0 5px 20px #12394609}
+.image{overflow:hidden;position:relative;isolation:isolate;display:flex;align-items:center;justify-content:center}
+#isle{display:block;width:100%;height:auto;image-rendering:pixelated;flex:none}
+.islandTime,#days{position:absolute;top:18px;border-radius:8px;font-size:14px}
+.islandTime{display:flex;align-items:center;gap:12px;left:22px;padding:6px 12px;background:#102943b8;color:white;pointer-events:none}
+#islandClock{font-weight:600}#cycle{padding-left:12px;border-left:1px solid #ffffff6b}
+#days{right:22px;border:0;padding:6px 9px;background:var(--paper);color:var(--ink)}
+.cap{position:absolute;bottom:0;left:0;right:0;display:flex;flex-wrap:wrap;gap:3px 12px;padding:38px 25px 19px;color:#fff;justify-content:space-between;align-items:end;background:linear-gradient(transparent,#0b2444a3);pointer-events:none;text-shadow:0 1px 3px #123c5080}
+.cap b{font-size:22px;font-weight:650;letter-spacing:2px}
+.cap span{font-size:15px;font-weight:550;white-space:nowrap}
+.bar{grid-column:1/-1;gap:18px;padding:17px 25px}
+#play{height:43px;width:43px;background:var(--sea);color:var(--paper);border-radius:50%;flex-shrink:0}
+#play:hover:not(:disabled){background:var(--ink);color:var(--paper)}
+#play svg{height:18px;width:18px;fill:currentColor;stroke-width:1}
+#play .pause,#play.playing .go{display:none}#play.playing .pause{display:block}
+.timeline{flex:1;min-width:40px;display:flex;flex-direction:column;gap:0}
+#range{--portion:0%;margin:0;width:100%;height:22px;appearance:none;background:transparent}
+#range::-webkit-slider-runnable-track{height:6px;background:linear-gradient(to right,var(--sea) var(--portion),var(--line) var(--portion));border-radius:9px}
+#range::-webkit-slider-thumb{width:16px;height:16px;margin-top:-5px;border-radius:50%;border:3px solid var(--paper);background:var(--sea);box-shadow:0 0 0 1px var(--sea);appearance:none}
+#range::-moz-range-track{height:6px;background:var(--line)}
+#range::-moz-range-progress{height:6px;background:var(--sea)}
+#range::-moz-range-thumb{background:var(--sea);border:2px solid var(--paper)}
+.timeLabels{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+#latest{padding:7px 9px;color:var(--sea);font-size:14px;font-weight:650}
+#when{font-size:17px;font-weight:650;white-space:nowrap}
+#when small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:26px 0;gap:0}
+.stat{padding:0 26px;border-right:1px solid var(--line)}
+.stat:first-child{padding-left:5px}.stat:last-child{border:none;padding-right:5px}
+.row{justify-content:space-between;gap:8px}
+.stat label{display:block;color:var(--muted);font-size:14px;margin-bottom:4px}
+.stat b{font-size:clamp(22px,2.4vw,31px);font-weight:620;line-height:1.2;letter-spacing:-.5px;white-space:nowrap}
+.stat b small{font-size:14px;font-weight:450;margin-left:4px;letter-spacing:0;color:var(--muted)}
+.stat svg{height:33px;width:38%;max-width:108px;color:var(--sea);overflow:visible}
+.journal{--head:52px;grid-column:2;grid-row:1;position:relative;min-height:0;width:clamp(252px,22vw,304px);border-bottom:1px solid var(--line)}
+.journal summary{cursor:pointer;font-size:16px;font-weight:650;display:flex;align-items:center;gap:10px;list-style:none;height:var(--head);padding:0 20px;border-bottom:1px solid var(--line)}
+.journal summary:hover{color:var(--sea);background:var(--pale)}
+.journal summary:focus-visible,#events button:focus-visible{outline-offset:-3px}
+.journal summary::-webkit-details-marker{display:none}
+.journal summary::after{content:"";margin-left:auto;width:7px;height:7px;border-bottom:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(-45deg)}
+.journal summary small{font-size:12px;color:var(--muted);font-weight:400}
+#events{position:absolute;inset:var(--head) 0 0;margin:0;padding:4px 8px 8px;list-style:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#events button{display:grid;grid-template-columns:7px minmax(0,1fr);gap:2px 10px;text-align:left;width:100%;font-size:14px;padding:9px 12px}
+#events time{color:var(--muted);font-size:12px;white-space:nowrap}
+#events button:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--line)}
+#events li:first-child button:before,#events button:hover:before{background:var(--sea)}
+#events button span{grid-column:2;overflow-wrap:anywhere}
+@media(min-width:981px){
+  .journal:not([open]){width:48px}
+  .journal:not([open]) summary{position:absolute;inset:0;width:100%;height:100%;writing-mode:vertical-rl;justify-content:center;gap:16px;letter-spacing:3px;padding:0;border:0}
+  .journal:not([open]) small{display:none}
+  .journal:not([open]) summary::after{margin:0;transform:rotate(135deg)}
+}
+@media(max-width:980px){
+  .postcard{display:block}
+  .journal{width:100%;border-top:1px solid var(--line);border-bottom:0;--head:46px}
+  .journal summary{border-bottom:0;padding-inline:18px}
+  .journal summary::after{transform:rotate(45deg)}
+  .journal[open] summary::after{transform:rotate(225deg)}
+  #events{position:static;max-height:clamp(172px,30vh,280px);padding-top:0}
+  #events button{grid-template-columns:7px 104px minmax(0,1fr);padding:8px 10px;align-items:baseline}
+  #events button span{grid-column:3}
+}
+.foot{justify-content:space-between;gap:8px;padding:16px 4px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.foot button{padding:4px 0}.foot svg{width:16px}
+.foot #summary{margin-right:auto}.foot a{padding:4px;color:var(--sea);text-underline-offset:3px}
+@media(max-width:850px){.stats{grid-template-columns:1fr 1fr;row-gap:20px}.stat{padding:0 20px}.stat:nth-child(odd){padding-left:4px}.stat:nth-child(even){border:0;padding-right:4px}.bar{gap:12px;padding-inline:16px}.cap{padding:30px 18px 14px}}
+@media(max-width:640px){main{width:94vw}header{height:67px}h1{font-size:21px}.sign svg{width:29px}nav{gap:0}.icon{width:35px}.status{font-size:12px;margin-right:5px}.sign small{display:none}
+.islandTime,#days{font-size:12px;top:10px}.islandTime{left:12px;padding:4px 8px;gap:7px}#cycle{padding-left:7px}#days{right:12px;padding:4px 6px}
+#isle{width:142%}.cap{padding:24px 13px 10px}.cap b{font-size:16px;letter-spacing:1px}.cap span{font-size:12px}
+.postcard{border-radius:12px}.bar{display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;padding:11px 14px 12px}.timeline{grid-column:1/-1;grid-row:2}#when{display:flex;gap:9px;align-items:center;font-size:16px}#play{width:34px;height:34px}#latest{padding:3px}
+.stats{margin:21px 0;row-gap:18px}.stat{padding:0 15px}.stat label,.stat b small{font-size:12px}.stat b{font-size:21px}.stat svg{width:28%;height:28px}
+.foot{font-size:12px;flex-wrap:wrap}#events button{font-size:13px;gap:7px;padding:7px 6px}.journal summary{padding-inline:14px;font-size:15px}}
+@media(max-width:460px){.islandTime{display:block}#cycle{padding:0;border:0;display:block}.timeLabels{font-size:11px}}
+@media(max-width:360px){.timeLabels{flex-wrap:wrap}#span{order:1;width:100%;text-align:center}}
+@media(max-width:400px){.stat svg{width:23%}.stat{padding:0 10px}.stat b{font-size:19px}.icon{width:32px}.row{gap:2px}}
+.telemetry{margin:0 0 24px;background:var(--paper);border-radius:16px;padding:22px 25px 18px}
+.toolbar,.tabs,.choices,.metricLine,.reading,.axis,.sectionEnd,.channel{display:flex;align-items:center;gap:9px}
+.toolbar,.metricLine,.axis,.sectionEnd{justify-content:space-between}
+.toolbar{flex-wrap:wrap;gap:13px}
+.tabs{gap:21px}.tabs button{position:relative;font-weight:600;font-size:15px;color:var(--muted);height:36px;border-radius:0}
+.tabs button[aria-pressed=true]{color:var(--sea)}
+.tabs button[aria-pressed=true]:after{content:"";position:absolute;bottom:0;left:0;right:0;height:3px;border-radius:4px;background:var(--sea)}
+.choices{border-radius:9px;padding:3px;gap:1px;background:var(--page)}
+.choices button{font-size:13px;border-radius:7px;padding:5px 12px;color:var(--muted)}
+.choices button[aria-pressed=true]{color:var(--sea);background:var(--paper);box-shadow:0 1px 4px #0a192520;font-weight:650}
+.metricLine{margin:22px 0 11px;flex-wrap:wrap}
+.reading{font-weight:600;gap:14px;align-items:baseline}.reading output{font-weight:650;font-size:24px;letter-spacing:-.4px}
+#extent,.axis,.sectionEnd,.channel{font-size:12px;color:var(--muted)}
+.channel{gap:7px}.channel i{display:block;width:6px;height:6px;border-radius:50%;background:var(--lit)}.channel.warn i{background:var(--gold)}
+.chartBox{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px}
+.vertical{font-size:11px;color:var(--muted);display:flex;flex-direction:column;justify-content:space-between;align-items:end;height:162px;line-height:1}
+.plot{height:152px;margin:5px 0 7px;position:relative;touch-action:pan-y;cursor:crosshair}
+#history{width:100%;height:100%;display:block;color:var(--sea);stroke-width:2;overflow:visible}
+.gridline{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:3 4}
+.cross{position:absolute;inset:0 auto 0 0;border-left:1px dashed var(--sea);pointer-events:none}
+.tooltip{display:block;position:absolute;padding:7px 11px;white-space:nowrap;color:var(--paper);background:var(--ink);border-radius:7px;font-size:13px;line-height:1.7;pointer-events:none;top:2px;left:6px;box-shadow:0 2px 14px #071d2a1a}
+[hidden]{display:none!important}
+.axis{font-size:11px}
+.tablescroll{overflow:auto;margin-top:18px}
+table{font-size:14px;width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
+td,th{padding:10px 10px;border-bottom:1px solid var(--line);font-weight:400;line-height:1.4}
+th{font-size:12px;color:var(--muted);background:var(--page);border:0}
+td:first-child,th:first-child{text-align:left;padding-left:13px}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--page)}tbody tr[aria-selected=true]{background:var(--pale);color:var(--sea)}
+td button{font-weight:600;border-radius:4px}td:first-child button:before{content:"";width:5px;height:5px;border-radius:100%;background:var(--line)}tr[aria-selected=true] button:before{background:var(--sea)}
+td:first-child small{color:var(--muted);margin-left:6px;font-weight:400}
+.sectionEnd{margin-top:15px;flex-wrap:wrap}.sectionEnd button{padding:2px 6px;color:var(--sea);font-weight:600;font-size:13px}
+#when{min-width:105px}
+@media(max-width:790px){.telemetry{padding:17px 13px}.tabs{gap:16px}.tabs button{font-size:14px}.choices button{padding:5px 11px}.toolbar{gap:12px}.metricLine{margin-top:16px}.chartBox{gap:8px}.channel{margin-right:3px}.tablescroll{margin-top:13px}td,th{padding:9px 8px}table{font-size:13px}.vertical,.axis{font-size:10px}}
+@media(max-width:600px){.reading{gap:10px}.reading output{font-size:19px}.tabs,.choices{width:100%;justify-content:space-between}.tabs{gap:4px}.choices button{flex:1;padding-inline:2px}.metricLine{gap:5px}.telemetry{padding:14px 11px;border-radius:12px}.tabs button{height:32px}.sectionEnd{gap:6px}.sectionEnd button{padding:2px 0}.tablescroll td:first-child,.tablescroll th:first-child{position:sticky;left:0;background:var(--paper);padding-inline:6px}.tablescroll th:first-child{background:var(--page)}.tablescroll tr[aria-selected=true] td:first-child{background:var(--pale)}td:first-child small{margin-left:3px;font-size:10px}.axis span:nth-child(even){display:none}.vertical{height:138px}.plot{height:128px}.channel{font-size:11px}#when{font-size:15px}}
+#isle:focus-visible{outline:3px solid var(--sea);outline-offset:-3px}
+.zoom{display:flex;align-items:center;gap:2px;border-radius:9px;background:var(--page);padding:2px}
+.zoom button{height:31px;width:32px;border-radius:7px;color:var(--sea)}
+.zoom svg{width:16px;height:16px}
+#zoomReset{width:49px;font-size:13px;font-weight:600}
+#zoomReset:disabled{opacity:1;color:var(--muted)}
+.almanac{grid-column:1/-1;border-top:1px solid var(--line);margin:0 25px;padding:16px 0 20px}
+.almanac h2{display:flex;align-items:center;gap:9px;color:var(--sea);font-size:16px;font-weight:650;margin:0 0 12px}
+.dateLine{display:flex;align-items:center;flex-wrap:wrap;gap:5px 20px;margin-bottom:12px}
+.dateLine h2{margin:0}
+#lunarInfo,#lunarInfo span{display:inline-flex;align-items:center;gap:5px}
+#lunarInfo{gap:5px 16px;font-size:14px;flex-wrap:wrap;color:var(--muted)}
+#lunarInfo span{white-space:nowrap}
+#lunarInfo svg{width:17px;height:17px;stroke:none;fill:var(--gold)}
+#lunarInfo #solarTerm{font-weight:600;color:var(--sea)}
+@media(max-width:520px){#lunarInfo{flex-basis:100%;font-size:13px;column-gap:13px}}
+.islandReadings{display:flex;gap:24px}
+.almanac dl{display:grid;align-content:start;margin:0;gap:9px 22px;font-size:14px}
+.almanac dl div{display:flex;align-items:baseline;gap:10px}
+.almanac dt{color:var(--muted);white-space:nowrap}
+.almanac dd{margin:0;font-weight:550;overflow-wrap:anywhere}
+.almanac dd small{color:var(--muted);font-size:13px;font-weight:400;margin-left:6px;white-space:nowrap}
+#weatherGrid{flex:1.75;grid-template-columns:1fr 1.2fr 1.35fr;padding-right:24px;border-right:1px solid var(--line)}
+.lifeGrid{flex:1}.lifeGrid dd{display:flex;gap:3px 14px;flex-wrap:wrap}
+.lifeGrid #species,.lifeGrid #animals{display:block}
+.lifeGrid #species span,.lifeGrid #animals span{display:inline-block;white-space:nowrap}
+#skyRow dd{align-items:baseline;min-width:0;gap:5px 10px}
+#skyReview{width:7.4em;max-width:100%;min-width:0;height:31px;margin:-5px 0;padding:0 4px;border-radius:7px;border:1px solid var(--line);color:var(--sea);background:var(--paper);font-size:13px;font-weight:550}
+#skyReview option{background:var(--paper);color:var(--ink);font-weight:400}
+@media(max-width:850px){
+  #skyReview{height:36px;margin:-4px 0}
+}
+@media(max-width:640px){
+  .postcard.reviewSky:not(.expanded) .image{padding-top:52px;background:var(--page)}
+  .postcard.reviewSky:not(.expanded) #isle{width:100%}
+  .postcard.reviewSky:not(.expanded) .islandTime{display:flex;top:9px;left:9px;height:34px;background:transparent;color:var(--ink);padding:0}
+  .postcard.reviewSky:not(.expanded) #cycle{display:none}
+  .postcard.reviewSky:not(.expanded) #days{top:9px;right:9px;height:34px;max-width:54%}
+  .postcard.reviewSky:not(.expanded) .cap{padding:18px 10px 6px}
+}
+#peopleRow dd{align-items:baseline;gap:3px 12px;min-width:0}
+#peopleBack,#peopleDecision{align-self:center;gap:3px;margin:-5px 0;padding:5px 3px;color:var(--sea);font-size:13px;font-weight:550;white-space:nowrap}
+#peopleDecision[aria-expanded="true"] svg{transform:rotate(180deg)}
+#peopleDecisionPanel{flex:0 0 100%;min-width:0;max-width:100%;overflow-wrap:anywhere;line-height:1.55;font-weight:400;padding-top:5px}
+#peopleDecisionPanel small{display:block;margin:1px 0 0;white-space:normal;color:var(--muted);font-size:12px;text-wrap:pretty}
+#peopleHome{display:block;color:var(--sea);font-size:13px;font-weight:550;margin-bottom:7px}
+.residentLine{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:7px;row-gap:2px}
+.residentLine~.residentLine{margin-top:8px}
+.residentLine .step{color:var(--sea);font-size:13px;font-weight:600}
+.residentLine button{flex:none;white-space:nowrap;font-size:13px;gap:4px;color:var(--sea);padding:5px 6px;margin:-5px 0}
+.residentLine button svg,#stopWatching svg{width:14px;height:14px}
+.residentLine button[aria-pressed=true]{background:var(--pale)}
+#stopWatching{pointer-events:auto;color:inherit;background:#09283dbd;font-size:13px;min-height:32px;padding:4px 9px;min-width:0}
+#stopWatching #watchStep{font-size:inherit;overflow:hidden;text-overflow:ellipsis}
+#stopWatching svg{flex:none}
+@media(max-width:980px){
+  .postcard.hasWorld .cap #stopWatching{min-height:28px;color:var(--sea);background:var(--pale);padding:1px 6px}
+}
+@media(max-width:640px){
+  .residentLine button{min-height:34px;margin:-4px 0}
+}
+#peopleBack svg,#peopleDecision svg{height:14px;width:14px}
+#outlook{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+#outlook[hidden]{display:none}
+.outlookHead{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 14px;margin-bottom:11px;color:var(--muted);font-size:13px}
+.outlookHead h3{margin:0;font-weight:650;font-size:15px;color:var(--sea)}
+#outlookMembers{margin-left:auto}
+#outlook dl{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(190px,1.12fr);gap:12px 28px}
+#outlookDaily,.outlookKey,#outlookDays,#outlookDays li{
+  display:grid;grid-template-rows:repeat(6,auto);min-width:0;row-gap:4px
+}
+#outlookDaily{grid-template-columns:auto minmax(0,1fr);font-size:14px;overflow-wrap:anywhere}
+.outlookKey,#outlookDays,#outlookDays li{grid-row:1/-1;grid-template-rows:subgrid;align-items:center}
+.outlookKey{font-size:13px;color:var(--muted);padding-right:16px}
+#outlookDays{list-style:none;margin:0;padding:0;grid-template-columns:repeat(7,minmax(0,1fr));align-items:stretch}
+#outlookDays li{grid-template-columns:minmax(0,1fr);border-left:1px solid var(--line);justify-items:center;padding:0 4px}
+#outlookDays .dayDate{font-size:16px;font-weight:650}
+#outlookDays li:first-child .dayDate,#outlookDays .monthStart{color:var(--sea)}
+#outlookDays .daySky{display:flex;align-items:center;gap:5px;font-weight:550}
+#outlookDays svg{flex:none;color:var(--sea);width:22px;height:22px;stroke-width:1.65}
+#outlookDays .dayTemp{font-size:13px;padding-bottom:3px;text-align:center}
+#outlookDays .dayChance{display:flex;align-items:center;gap:7px;width:min(90%,112px);font-size:13px}
+#outlookDays .dayChance::before{content:"";flex:1;height:3px;border-radius:3px;background:linear-gradient(to right,var(--sea) var(--chance),var(--line) var(--chance))}
+#outlookDays .dayChance span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#outlookDays .dayChance b{min-width:2.7em;text-align:right;font-weight:600}
+@media(max-width:960px){
+  #outlookDaily,#outlookDays{display:block;font-size:13px}
+  .outlookKey,#outlookDays .dayChance::before{display:none}
+  #outlookDays li{grid-template-columns:minmax(0,.9fr) minmax(0,1fr) minmax(0,1.4fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,1.25fr);grid-template-rows:auto;border:0;padding:7px 0;row-gap:3px}
+  #outlookDays li+li{border-top:1px solid var(--line)}
+  #outlookDays li:first-child{padding-top:0}
+  #outlookDays li:last-child{padding-bottom:0}
+  #outlookDays .dayDate{justify-self:start;font-size:15px}
+  #outlookDays .dayTemp{padding:0}
+  #outlookDays .dayChance{width:auto;justify-self:end;gap:4px;font-size:12px;flex-wrap:wrap}
+  #outlookDays .dayChance span{position:static;clip-path:none;width:auto;height:auto;color:var(--muted)}
+  #outlookDays .dayChance b{min-width:0}
+  #outlookDays svg{width:19px;height:19px}
+}
+@media(max-width:700px){
+  #outlookDays li{grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.28fr)}
+  #outlookDays .dayTemp{justify-self:end;text-align:right}
+  #outlookDays .dayChance:nth-child(4){justify-self:start}
+  #outlookDays .dayChance:nth-child(5){justify-self:center}
+}
+@media(max-width:360px){
+  #outlookDays .dayDate{font-size:14px}
+  #outlookDays .dayTemp{font-size:12px}
+  #outlookDays .daySky,#outlookDays .dayChance{gap:2px}
+}
+#outlook dl div{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:5px 8px}
+#outlook dd{white-space:nowrap;font-weight:650}
+#outlook .odds{position:relative;padding-bottom:9px}
+#outlook .odds dd::after{content:"";position:absolute;inset:auto 0 0;height:4px;border-radius:4px;background:linear-gradient(to right,var(--sea) var(--chance),var(--line) var(--chance))}
+@media(max-width:940px){
+  #outlook dl{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
+}
+@media(max-width:490px){
+  .outlookHead{font-size:12px}
+  #outlookTime{order:1;width:100%}
+  #outlook dl{column-gap:14px}
+  #outlook dl div{display:flex;align-items:stretch;gap:3px;flex-direction:column}
+  #outlook dd{font-size:15px;white-space:normal}
+}
+@media(max-width:1120px){
+  .islandReadings{flex-direction:column;gap:13px}
+  #weatherGrid{padding:0 0 13px;border:0;border-bottom:1px solid var(--line)}
+  .almanac .lifeGrid{grid-template-columns:1fr 1fr}
+}
+@media(max-width:850px){
+  .almanac{margin-inline:16px}
+  .almanac dl{font-size:13px;column-gap:12px}
+  .almanac dl div{gap:7px}
+  .almanac dd small{font-size:12px}
+  .almanac .lifeGrid{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  .bar{grid-template-columns:auto minmax(0,1fr) auto auto}
+  .timeline{grid-column:1/-1}
+  #when{flex-direction:column;gap:0;align-items:start;min-width:0}
+  .zoom{gap:0}.zoom button{width:28px}#zoomReset{width:40px;font-size:12px}
+  .almanac{padding:14px 0 16px;margin-inline:14px}
+  .almanac h2{font-size:15px}
+  #weatherGrid{grid-template-columns:1fr 1fr}
+}
+@media(max-width:410px){
+  .bar{gap:6px 5px;padding-inline:10px}
+  #latest svg{display:none}
+  #when small{font-size:11px;white-space:normal}
+}
+#dayNav{display:flex;align-items:center;gap:3px;font-size:13px;white-space:nowrap;color:var(--muted);min-width:0}
+#dayNav select{min-width:0;height:34px;border:1px solid var(--line);border-radius:7px;background:var(--page);color:var(--ink);padding:0 2px}
+#dayNav button{height:34px;min-width:32px;color:var(--sea);border-radius:7px}
+#dayNav svg{width:17px;height:17px}
+#dayNav #pickDates{padding:0 9px;font-weight:600;background:var(--pale);gap:4px}
+#dayNav #pickDates:hover{background:var(--sea);color:var(--paper)}
+#dayNav :focus-visible{outline-offset:0}
+@media(max-width:1279px){
+  .bar{flex-wrap:wrap;row-gap:6px}
+  #dayNav{flex-basis:100%;justify-content:center;grid-column:1/-1;grid-row:3}
+}
+@media(max-width:640px){
+  #dayNav button,#dayNav select{height:38px}
+  #dayNav{gap:2px}
+}
+@media(max-width:420px){
+  #dayNav>span{display:none}
+  #dayNav select{padding:0}
+  #dayNav #pickDates{padding:0 5px}
+  #pickDates svg{display:none}
+}
+@media(max-width:360px){
+  #dayNav{font-size:12px}
+  #dayNav button{min-width:28px}
+}
+#fullscreenToggle{position:relative;margin-left:5px}
+#fullscreenToggle::before{content:"";position:absolute;left:-3px;height:16px;width:1px;background:var(--line)}
+#fullscreenToggle .shrink,.expanded #fullscreenToggle .expand{display:none}
+.expanded #fullscreenToggle .shrink{display:block}
+html.islandExpanded{overflow:hidden}
+.postcard.expanded{
+  position:fixed;inset:0;z-index:10;border-radius:0;box-shadow:none;
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  width:100%;height:100%;height:100dvh;overscroll-behavior:contain
+}
+.expanded .journal,.expanded .almanac{display:none}
+.expanded .image{min-height:0;container-type:size;background:var(--page)}
+.expanded #isle{width:100%;width:min(100%,calc(100cqh * 640 / 248));height:auto;max-height:100%;object-fit:contain}
+.expanded .cap{background:linear-gradient(transparent,#0b2444d9);padding-bottom:16px}
+.expanded .bar{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+@media(max-height:480px){
+  .expanded .bar{padding-block:6px max(6px,env(safe-area-inset-bottom))}
+  .expanded .cap{padding:18px 14px 7px}
+  .expanded .cap b{font-size:16px}
+  .expanded .cap span{font-size:12px}
+  .expanded .islandTime,.expanded #days{top:8px;padding-block:3px;font-size:12px}
+}
+@media(max-width:360px){
+  .bar{padding-inline:6px;column-gap:3px}
+  .zoom button{width:26px}
+  #when{font-size:13px}
+}
+/*JOURNAL_CSS*/
+.viewStatus{display:flex;align-items:center;min-width:0}
+.viewStatus .status{white-space:nowrap}
+#presence{display:flex;align-items:center;gap:5px;margin-right:8px;min-width:0;color:var(--muted);font-size:14px;white-space:nowrap}
+#presence[hidden]{display:none}
+#presence svg{width:17px;height:17px;flex:none}
+#presenceCount{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:640px){
+  header{height:auto;min-height:67px;flex-wrap:wrap}
+  header nav{margin-left:auto;max-width:100%}
+  #presence{font-size:12px;gap:4px;margin-right:5px}
+  #presence svg{width:16px;height:16px}
+}
+@media(max-width:460px){
+  .viewStatus{flex-direction:column;align-items:flex-start}
+  .viewStatus .status{padding-left:4px}
+  #presence{max-width:100%}
+}
+/* Responsive island readings */
+/* 岛上观测。沿用原页面在 1120px 处切换的上下分区。 */
+@media (max-width: 1120px) {
+  .almanac .dateLine {
+    gap: 5px 18px;
+    margin-bottom: 13px;
+  }
+  .almanac .dateLine h2 {
+    min-width: 0;
+    gap: 7px;
+  }
+  .almanac .dateLine svg { flex: none; }
+  .almanac #lunarInfo {
+    min-width: 0;
+    gap: 4px clamp(12px, 2.5vw, 18px);
+  }
+
+  .islandReadings { gap: 12px; }
+  .islandReadings > dl {
+    min-width: 0;
+    gap: 9px clamp(18px, 3vw, 36px);
+    font-size: 14px;
+  }
+  .islandReadings > dl > div {
+    display: grid;
+    grid-template-columns: 2em minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0 9px;
+    min-width: 0;
+  }
+  .islandReadings dd { min-width: 0; }
+
+  /* 按字段定位，不依赖源文件中各行的先后顺序。 */
+  .islandReadings #weatherGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "temperature humidity  pressure"
+      "direction   wind      gust"
+      "rain        flake     hail"
+      "snow        snowDelta branchIce";
+    padding-bottom: 12px;
+  }
+  .islandReadings #weatherGrid > div {
+    grid-column: auto;
+    grid-template-columns: var(--reading-label, 4em) minmax(0, 1fr);
+  }
+  #weatherGrid > div.reading-temperature { grid-area: temperature; }
+  #weatherGrid > div.reading-humidity    { grid-area: humidity; }
+  #weatherGrid > div.reading-pressure    { grid-area: pressure; }
+  #weatherGrid > div.reading-direction   { grid-area: direction; }
+  #weatherGrid > div.reading-wind        { grid-area: wind; }
+  #weatherGrid > div.reading-gust        { grid-area: gust; }
+  #weatherGrid > div.reading-rain        { grid-area: rain; }
+  #weatherGrid > div.reading-flake       { grid-area: flake; }
+  #weatherGrid > div.reading-hail        { grid-area: hail; }
+  #weatherGrid > div.reading-snow        { grid-area: snow; }
+  #weatherGrid > div.reading-snowDelta   { grid-area: snowDelta; }
+  #weatherGrid > div.reading-branchIce   { grid-area: branchIce; }
+
+  /* 第一列均为两字标签，给风向、降水等级及其读数留足宽度。 */
+  #weatherGrid > div:is(.reading-temperature, .reading-direction, .reading-rain, .reading-snow) {
+    --reading-label: 2em;
+  }
+  .islandReadings #weatherGrid dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 5px;
+    word-break: keep-all;
+  }
+  .islandReadings #weatherGrid dd small {
+    display: inline;
+    margin: 0;
+    flex: none;
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .islandReadings .lifeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .islandReadings .lifeGrid dd {
+    gap: 4px 12px;
+    line-break: strict;
+  }
+  .lifeGrid :is(#species, #animals, #skyShow) {
+    display: block;
+    text-wrap: pretty;
+  }
+  .lifeGrid #peopleRow { grid-column: 1 / -1; }
+  .lifeGrid #peopleRow dd { gap: 6px; }
+  .lifeGrid #peopleActivity { min-width: 0; }
+  .lifeGrid #peopleBack, .lifeGrid #peopleDecision {
+    flex: none;
+    align-self: baseline;
+    min-height: 34px;
+    margin-block: -6px;
+    padding-inline: 2px;
+  }
+}
+
+@media (max-width: 700px) {
+  .islandReadings > dl { font-size: 13px; }
+  .islandReadings > dl > div { column-gap: 7px; }
+  .islandReadings #weatherGrid dd { column-gap: 4px; }
+}
+
+@media (max-width: 599px) {
+  .islandReadings #weatherGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "temperature humidity"
+      "pressure    direction"
+      "wind        gust"
+      "rain        flake"
+      "snow        snowDelta"
+      "hail        branchIce";
+    column-gap: 16px;
+  }
+  #weatherGrid > div:is(.reading-pressure, .reading-wind, .reading-hail) { --reading-label: 2em; }
+  #weatherGrid > div.reading-direction { --reading-label: 4em; }
+  .islandReadings .lifeGrid { grid-template-columns: minmax(0, 1fr); }
+  .islandReadings .lifeGrid dd { column-gap: 10px; }
+}
+
+@media (max-width: 520px) {
+  .almanac .dateLine h2 > svg { width: 18px; height: 18px; }
+  .almanac #lunarInfo { flex-basis: 100%; padding-inline-start: 25px; }
+}
+
+@media (max-width: 379px) {
+  .islandReadings #weatherGrid { gap: 9px 12px; }
+  .islandReadings #weatherGrid > div {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  .islandReadings #weatherGrid dd { font-size: 14px; min-height: 1.5em; }
+  .islandReadings .lifeGrid dd { column-gap: 8px; }
+}
+
+#places{display:flex;align-items:center;gap:6px;min-width:0;padding:9px 18px;border-top:1px solid var(--line);background:var(--paper)}
+#places button{font-size:14px;min-height:34px;padding:4px 12px;color:var(--muted);white-space:nowrap;border-radius:8px}
+#places button[aria-pressed=true]{color:var(--sea);background:var(--pale);font-weight:650}
+#places button svg{width:16px;height:16px}
+#placeBrief{margin-left:auto;font-size:13px;white-space:nowrap;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.postcard.hasWorld:not(.expanded) .journal{grid-row:1/3}
+.postcard.hasWorld.expanded{grid-template-rows:minmax(0,1fr) auto auto}
+.postcard.chartView:not(.expanded) #isle{width:100%}
+.hasWorld #isle{user-select:none;-webkit-user-select:none}
+.hasWorld #places button:focus-visible{outline-offset:0}
+.chartView .cap,.chartView .islandTime{display:none}
+.chartView #days{top:auto;bottom:9px;right:9px;font-size:12px;padding:5px 7px}
+.chartView #isle[style*="zoom-in"]{cursor:pointer!important}
+.almanac #isleFigures{flex:1;min-width:0;gap:7px 12px}
+.almanac #isleFigures dd{font-weight:550;min-width:0;text-wrap:pretty}
+.almanac #isleFigures small{white-space:normal;margin:0}
+.almanac #isleFigures>div{min-width:0;grid-template-columns:3em minmax(0,1fr)}
+#isleFigures dt{min-width:3em}
+@media(min-width:1121px){
+  .islandReadings:has(#isleFigures.isTown:not([hidden])){flex-direction:column;gap:14px}
+  .islandReadings:has(#isleFigures.isTown:not([hidden])) #weatherGrid{grid-template-columns:repeat(var(--weatherColumns,4),minmax(0,1fr));border:0;border-bottom:1px solid var(--line);padding:0 0 14px}
+  #isleFigures.isTown{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(min-width:1400px){#weatherGrid{--weatherColumns:6}}
+@media(min-width:641px) and (max-width:1120px){#isleFigures{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:980px){
+  #places{padding:7px 12px;gap:4px}
+  /* Keep the entire waterline visible. A fixed caption bar does not jump on sailing days. */
+  .postcard.hasWorld:not(.chartView) .image{padding-bottom:30px}
+  .postcard.hasWorld:not(.chartView) .cap{height:30px;padding:0 12px;background:var(--paper);color:var(--ink);text-shadow:none;align-items:center;flex-wrap:nowrap}
+  .postcard.hasWorld:not(.chartView) .cap b{font-size:13px;letter-spacing:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .postcard.hasWorld:not(.chartView) .cap span{font-size:12px;color:var(--muted)}
+  #places button{min-height:38px;padding-inline:9px}
+}
+@media(max-width:640px){
+  #places{padding:5px 7px;gap:2px;justify-content:space-between}
+  #places button{flex:1;padding-inline:3px;font-size:13px;min-height:39px;gap:3px}
+  #placeBrief{display:none}
+  .chartView:not(.expanded) #days{top:auto;bottom:6px;right:6px;padding:3px;font-size:11px;max-width:38%}
+  .chartView:not(.expanded) #isle{min-height:0}
+  .postcard.hasWorld:not(.expanded):not(.chartView):not(.reviewSky) #isle{width:119%}
+  #places button svg{display:none}
+  #places #placeMap{flex:1.28}
+  .neighbor .cap b{font-size:14px;letter-spacing:0}
+}
+@media(max-width:355px){#places button svg{display:none}}
+@media(max-height:500px){.expanded #places{padding-block:2px}.expanded #places button{min-height:29px}}
+#harborTrend{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+#harborTrend[hidden]{display:none}
+#harborTrend .ht-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 14px;margin-bottom:9px}
+#harborTrend h3{margin:0;font-size:15px;font-weight:650;color:var(--sea)}
+#harborTrend .ht-head span:last-child{margin-left:auto}
+#harborTrend .ht-grid{--plot:23px;display:grid;grid-template-columns:90px repeat(var(--days),minmax(0,1fr));grid-template-rows:30px repeat(var(--metrics),auto);align-items:center}
+#harborTrend button{grid-row:1/-1;align-self:stretch;align-items:flex-start;padding-top:4px;border-radius:7px;color:var(--sea);font-size:14px;font-weight:600}
+#harborTrend button span{border-bottom:1px dotted currentColor;line-height:1.35}
+#harborTrend button:disabled{opacity:1;color:var(--muted)}
+#harborTrend button:disabled span{border:none}
+#harborTrend button[aria-current],#harborTrend button:focus-visible{background:var(--page)}
+#harborTrend button:hover:enabled{background:var(--pale)}
+#harborTrend button:focus-visible{outline-offset:-2px;outline-width:2px}
+#harborTrend .ht-name,#harborTrend .ht-date{grid-column:1;pointer-events:none}
+#harborTrend .ht-name{font-size:14px;color:var(--ink);font-weight:550}
+#harborTrend small{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
+#harborTrend .ht-series{grid-column:2/-1;display:grid;grid-template-columns:repeat(var(--days),minmax(0,1fr));position:relative;pointer-events:none;text-align:center;color:var(--sea);margin:7px 0 3px}
+#harborTrend .ht-series>span{color:var(--ink);font-weight:550;overflow-wrap:anywhere}
+#harborTrend .ht-series .ht-gap{align-self:end;color:var(--muted);font-weight:400;font-size:12px}
+#harborTrend .ht-mark,#harborTrend svg{display:block;width:100%;height:var(--plot);margin-bottom:3px;color:var(--sea)}
+#harborTrend svg{position:absolute;inset:0;stroke-width:1.6;opacity:.8}
+#harborTrend .ht-mark{position:relative}
+#harborTrend i{position:absolute;left:50%;background:currentColor}
+#harborTrend .ht-stock i{width:6px;height:6px;border-radius:50%;transform:translate(-50%,-50%)}
+#harborTrend .ht-bars .ht-mark{border-bottom:1px solid var(--line)}
+#harborTrend .ht-bars i{bottom:0;transform:translateX(-50%);width:min(40%,24px);border-radius:3px 3px 0 0;opacity:.8}
+#harborTrend .ht-sail i{color:var(--gold)}
+#harborTrend .ht-care i{color:var(--lit)}
+#harborTrend .ht-grid.ht-single{grid-template-columns:repeat(calc(var(--metrics) + 1),minmax(0,1fr));grid-template-rows:auto auto;text-align:center;row-gap:4px}
+#harborTrend .ht-single :is(.ht-date,.ht-name){grid-column:auto;grid-row:1}
+#harborTrend .ht-single button{grid-column:1;grid-row:2;padding-block:5px}
+#harborTrend .ht-single .ht-series{grid-column:auto;grid-row:2;margin:0}
+#harborTrend .ht-single :is(.ht-mark,svg){display:none}
+@media(max-width:600px){
+  #harborTrend{font-size:12px}
+  #harborTrend .ht-grid{grid-template-columns:46px repeat(var(--days),minmax(0,1fr))}
+  #harborTrend .ht-name,#harborTrend button{font-size:13px}
+  #harborTrend small{display:block;margin:0;line-height:1.2}
+  #harborTrend .ht-head{gap:3px 8px}
+}
+@media(max-width:365px){#harborTrend button{font-size:11px}}
+
+/* Playback shares the canvas controls in full screen and on a phone. */
+#motion[aria-pressed=true]{background:var(--pale);color:var(--sea)}
+#replaySpeed,.dateSet select,#dateSpeed{border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);height:36px;padding:0 5px;font-size:14px}
+#replaySpeed{color:var(--sea);font-weight:650;min-width:0;flex:none}
+.track{position:relative;display:flex;align-items:center}
+#cueMarks{position:absolute;inset:0 8px;pointer-events:none}
+#cueMarks i{position:absolute;bottom:0;transform:translateX(-50%);width:0;height:0;border:4px solid transparent;border-bottom:5px solid var(--gold)}
+#cueMarks i.chosen{bottom:1px;border-width:6px;border-bottom-width:8px}
+#replayInfo{display:flex;align-items:center;gap:8px 16px;flex:1 0 100%;grid-column:1/-1;min-width:0;max-width:100%;border-top:1px solid var(--line);padding-top:8px;font-size:13px;color:var(--muted)}
+#playKind{color:var(--sea);font-weight:650;white-space:nowrap}
+#cueText{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#restartDay,#cueJump{font-size:13px;color:var(--sea);padding:3px 6px;flex:none}
+#cueJump{color:var(--gold)}
+.bar{flex-wrap:wrap;row-gap:9px}
+#dateDialog{width:min(426px,94vw);padding:22px 24px 20px;border:1px solid var(--line);border-radius:17px;background:var(--paper);color:var(--ink);box-shadow:0 16px 54px #051e3560;max-height:94dvh}
+#dateDialog::backdrop{background:#061f32a6}
+#dateDialog form{display:grid;gap:16px}
+.pickTitle,.pickFoot,.pickMode,.dateSet,.pickRate{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.pickTitle h2{margin:0;font-size:19px}
+#closeDates{width:32px;height:32px;color:var(--muted)}
+.pickMode{background:var(--page);padding:4px;border-radius:10px}
+.pickMode button{flex:1;padding:7px 0;font-size:14px;color:var(--muted);border-radius:7px}
+.pickMode button[aria-pressed=true]{background:var(--paper);color:var(--sea);font-weight:650;box-shadow:0 1px 4px #0c24371f}
+.dateSet select{flex:1;min-width:0;height:40px}
+.dateSet span{flex:0 0 4.5em;font-size:14px}
+.pickRate{font-size:14px;gap:10px}
+.pickRate input{accent-color:var(--sea);height:16px;width:16px;margin:0}
+.pickRate label{display:flex;gap:7px;align-items:center}
+.pickFoot{border-top:1px solid var(--line);padding-top:14px}
+#dateSummary{font-size:13px;color:var(--muted)}
+#dateSummary.warn{color:var(--gold)}
+#startDates{background:var(--sea);color:var(--paper);height:40px;padding:0 15px;font-weight:600;flex:none}
+#startDates:hover:not(:disabled){background:var(--ink)}
+@media(max-width:640px){
+  .postcard:not(.reviewSky):not(.chartView) #days{max-width:35%;font-size:11px;right:9px;padding-inline:3px}
+  .bar{grid-template-columns:auto minmax(0,1fr) auto auto;row-gap:7px}
+  #replaySpeed{grid-column:3;grid-row:1;width:62px;padding-inline:2px;font-size:13px}
+  .zoom{grid-column:4;grid-row:1}
+  #dayNav{grid-column:1/4;justify-content:flex-start}
+  #latest{grid-column:4;grid-row:3;justify-self:end;height:38px;white-space:nowrap}
+  #replayInfo{grid-row:4;gap:5px;font-size:12px;flex-wrap:wrap}
+  #cueText{order:4;flex-basis:100%;white-space:normal;line-height:1.4}
+  #cueText:empty{display:none}
+  #playKind{margin-right:auto}
+  #dateDialog{padding:15px}
+  .dateSet{gap:4px}
+  .dateSet span{flex-basis:3.5em}
+  .dateSet select{padding-inline:2px}
+}
+@media(max-width:545px){
+  #dayNav{grid-column:1/-1;margin-right:55px;justify-content:flex-start}
+  #latest{grid-column:1/-1;grid-row:3;font-size:13px;max-width:60px;padding-inline:3px}
+  #latest svg,#pickDates svg,#dayNav>span{display:none}
+  #dayNav #pickDates{font-size:13px;padding-inline:6px}
+  #dayNav select{padding-inline:0}
+}
+@media(max-width:379px){
+  #dayNav{margin-right:39px;font-size:12px}
+  #dayNav button{min-width:24px}
+  #dayNav #pickDates{padding-inline:3px;font-size:12px}
+  #replaySpeed{width:53px;font-size:12px}
+  .zoom button{width:24px}
+  #zoomReset{width:33px}
+  #when small{font-size:10px}
+  #when{font-size:13px}
+  #dateDialog{padding:12px}
+}
+@media(max-height:490px){
+  .expanded .bar{row-gap:3px}
+  .expanded #replayInfo{padding-top:2px}
+  .expanded #cueText{white-space:nowrap}
+  #dateDialog{padding-block:10px}
+  #dateDialog form{gap:8px}
+  .pickFoot{padding-top:8px}
+}
+@media (min-width:480px) and (max-width:640px) and (max-height:360px){
+  .expanded.hasWorld .bar{grid-template-columns:auto auto minmax(0,1fr) auto auto;gap:3px 7px;padding-inline:10px}
+  .expanded.hasWorld .timeline{grid-area:1/3}
+  .expanded.hasWorld #replaySpeed{grid-area:1/4}
+  .expanded.hasWorld .zoom{grid-area:1/5}
+  .expanded.hasWorld #dayNav{grid-area:2/1/3/-1;margin-right:74px}
+  .expanded.hasWorld #latest{grid-area:2/5;justify-self:end}
+  .expanded.hasWorld #dayNav :is(button,select),.expanded.hasWorld #latest{height:32px}
+  .expanded.hasWorld #replayInfo{grid-row:3;flex-wrap:nowrap}
+  .expanded.hasWorld #cueText{order:0;flex-basis:0}
+  .expanded.hasWorld #when small,.expanded.hasWorld .timeLabels{font-size:11px}
+}
+/* Keep clocks and the date picker off the sky even outside a sky replay. */
+@media(max-width:980px){
+  .postcard.hasWorld:not(.chartView) .image{padding-top:38px;background:var(--paper)}
+  .postcard.hasWorld:not(.chartView) .islandTime{display:flex;top:0;left:10px;height:38px;gap:6px;padding:0;background:transparent;color:var(--ink);font-size:12px;white-space:nowrap}
+  .postcard.hasWorld:not(.chartView) #cycle{display:block;padding-left:6px;border-left:1px solid var(--line);color:var(--muted)}
+  .postcard.hasWorld:not(.chartView) #days{top:4px;right:7px;height:30px;max-width:min(44%,calc(100% - 214px));padding:0 5px;background:var(--pale);font-size:12px;text-overflow:ellipsis}
+  .postcard.hasWorld:not(.chartView) #days:focus-visible{outline-offset:0}
+}
+@media(max-width:640px){
+  /* The uncropped sky keeps its full field of view in the 119% scene slot. */
+  .postcard.hasWorld.reviewSky:not(.expanded) #isle{margin-block:calc(19% * 248 / 1280)}
+}
+@media(max-width:389px){
+  .postcard.hasWorld:not(.chartView) .islandTime{left:7px;gap:4px;word-spacing:-.1em}
+  .postcard.hasWorld:not(.chartView) #cycle{padding-left:4px}
+  .postcard.hasWorld:not(.chartView) #days{font-size:11px;padding-inline:2px;word-spacing:-.12em;max-width:calc(100% - 208px)}
+}
+@media(max-width:359px){
+  .postcard.hasWorld:not(.chartView) .islandTime{font-size:11px}
+  .postcard.hasWorld:not(.chartView) #days{max-width:calc(100% - 189px);letter-spacing:-.03em}
+}
+@media(max-width:980px) and (max-height:490px) and (orientation:landscape){
+  /* Share the existing 30px weather strip on short screens. */
+  .postcard.hasWorld.expanded:not(.chartView) .image{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) 30px;padding:0}
+  .postcard.hasWorld.expanded:not(.chartView) #isle{grid-area:1/1/2/-1;justify-self:center;width:min(100%,calc((100cqh - 30px) * 640 / 248))}
+  .postcard.hasWorld.expanded:not(.chartView) .islandTime{grid-area:2/1;position:static;height:30px;padding-left:8px}
+  .postcard.hasWorld.expanded:not(.chartView) .cap{grid-area:2/2;position:static;min-width:0;gap:6px;padding-inline:8px;word-spacing:-.1em}
+  .postcard.hasWorld.expanded:not(.chartView) #days{grid-area:2/3;position:static;width:clamp(114px,21vw,154px);max-width:none;height:28px;margin-right:4px;padding-inline:2px;font-size:11px;word-spacing:-.12em}
+}
+</style>
+<main>
+<header>
+  <div class="sign">
+    <svg viewBox="0 0 34 40" aria-hidden="true" shape-rendering="crispEdges"><path fill="#dd5a42" d="M16 2h2v3h3v2h3v3H10V7h3V5h3zM11 19h12v5H11zM9 29h16v5H9z"/><path fill="currentColor" d="M10 10h14v2H10zm1 2h2v5h-2zm10 0h2v5h-2zM8 17h18v2H8zm2 7h14v5H10z"/><path fill="#f8aa48" d="M14 12h6v4h-6z"/><path fill="var(--sea)" d="M2 34h8v2h6v-2h7v2h5v-2h5v4h-5v2h-5v-2h-7v2h-6v-2H2z"/></svg>
+    <h1>潮汐岛</h1><small>守塔日志</small>
+  </div>
+  <nav><span class="viewStatus">
+      <span class="status" id="status" role="status"></span>
+      <span id="presence" role="status" aria-atomic="true" title="同一浏览器的多个标签页合并为 1 台，不同浏览器分别计数。" aria-label="同一浏览器的多个标签页合并为 1 台，不同浏览器分别计数。" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
+        <span id="presenceCount"></span>
+      </span>
+    </span>
+    <button class="icon" id="motion" aria-label="暂停画面" title="暂停画面"><svg viewBox="0 0 24 24"><path d="M3 7q2-3 6 0t6 0 6 0M3 12q2-3 6 0t6 0 6 0M3 17q2-3 6 0t6 0 6 0"/><path id="still" d="M4 3l16 18" stroke-width="2.4"/></svg></button>
+    <button class="icon" id="save" aria-label="保存岛屿图片" title="保存岛屿图片"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
+    <button class="icon" id="theme" aria-label="切换主题" title="切换主题"><svg class="moon" viewBox="0 0 24 24"><path d="M20.9 14A9 9 0 0 1 10 3.1 9.1 9.1 0 1 0 20.9 14Z"/></svg><svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M3 12H1m22 0h-2M12 3V1m0 22v-2M5 5l-1-1m16 16-1-1M5 19l-1 1M19 5l1-1"/></svg></button>
+  </nav>
+</header>
+<button id="viewUpdate" type="button" hidden data-release="__TIDE_VIEW__" style="width:100%;margin:0 0 10px;background:var(--paper);border:1px solid var(--line);color:var(--sea);padding:8px;border-radius:9px;font-size:14px;cursor:pointer">发现新版 · 点击刷新页面</button>
+<section class="postcard" id="islandPlayer" aria-label="小岛回放">
+  <div class="image">
+    <canvas id="isle" width="640" height="248" role="img" aria-label="灯塔、木屋与海边栈桥"></canvas>
+    <div class="islandTime"><span id="islandClock"></span><span id="cycle"></span></div>
+    <select id="days" aria-label="选择观测日期" hidden></select>
+    <div class="cap"><b id="season"></b><button type="button" id="stopWatching" aria-label="结束跟随并恢复原景" title="结束跟随并恢复原景" hidden><span id="watchStep"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button><span id="tide"></span></div>
+  </div>
+  <nav id="places" aria-label="群岛观测点" hidden>
+    <button type="button" id="placeWest" aria-pressed="false" title="定位到西礁">西礁</button>
+    <button type="button" id="placeMain" aria-pressed="true" title="定位到灯塔岛">灯塔岛</button>
+    <button type="button" id="placeEast" aria-pressed="false" title="定位到东湾镇">东湾镇</button>
+    <button type="button" id="placeAll" aria-pressed="false" title="查看群岛全景，点击岛屿放大"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h16v10H2zM3 13l4-4 3 3 2-2 5 4M14 8h.1"/></svg>全景</button>
+    <button type="button" id="placeMap" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m2 4 5-2 6 2 5-2v14l-5 2-6-2-5 2zm5-2v14m6-12v14"/></svg>群岛海图</button>
+    <span id="placeBrief"></span>
+  </nav>
+  <div class="bar">
+    <button id="play" title="播放回放" aria-label="播放回放"><svg class="go" viewBox="0 0 20 20"><path d="M5 3v14l12-7z"/></svg><svg class="pause" viewBox="0 0 20 20"><path d="M4 3h4v14H4zm8 0h4v14h-4z"/></svg></button>
+    <div id="when"></div>
+    <div class="timeline"><div class="track"><input id="range" type="range" min="0" max="0" value="0" step="1" aria-label="选择采样时刻"><div id="cueMarks" aria-hidden="true"></div></div><div class="timeLabels"><span id="begin"></span><span id="span"></span><span id="end"></span></div></div>
+    <select id="replaySpeed" title="回放倍速" aria-label="回放倍速">
+      <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option>
+    </select>
+    <button id="latest"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg><span id="nowText"></span></button>
+    <div class="zoom" role="group" aria-label="画面控制">
+      <button id="zoomOut" aria-label="缩小" title="缩小"><svg viewBox="0 0 20 20"><path d="M3 10h14"/></svg></button>
+      <button id="zoomReset" aria-label="重置缩放" title="重置缩放">100%</button>
+      <button id="zoomIn" aria-label="放大" title="放大"><svg viewBox="0 0 20 20"><path d="M3 10h14M10 3v14"/></svg></button>
+      <button id="fullscreenToggle" type="button" aria-label="全屏" aria-keyshortcuts="F" title="全屏 (F)" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="expand" d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/><path class="shrink" d="M3 8h5V3m4 0v5h5m0 4h-5v5m-4 0v-5H3"/></svg>
+      </button>
+    </div>
+    <div id="dayNav" role="group" aria-label="按岛历日期回放" hidden>
+      <span aria-hidden="true">岛历</span>
+      <button type="button" id="dayPrev" aria-label="前一天" title="前一天"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button>
+      <select id="dayYear" aria-label="岛历年"></select>
+      <select id="dayMonth" aria-label="岛历月"></select>
+      <select id="dayDate" aria-label="岛历日"></select>
+      <button type="button" id="dayNext" aria-label="后一天" title="后一天"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+      <button type="button" id="pickDates" aria-haspopup="dialog" title="选择单日或日期范围" aria-label="选择单日或日期范围"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 9h16m-12 4h3"/></svg>选日期</button>
+    </div>
+    <div id="replayInfo" hidden>
+      <span id="playKind"></span><span id="cueText"></span>
+      <button type="button" id="cueJump" hidden>到事件</button>
+      <button type="button" id="restartDay">从头播放</button>
+    </div>
+  </div>
+  <dialog id="dateDialog" aria-labelledby="pickHeading">
+    <form id="pickForm">
+      <div class="pickTitle"><h2 id="pickHeading">按岛历回放</h2><button type="button" id="closeDates" aria-label="关闭"><svg viewBox="0 0 20 20"><path d="m4 4 12 12M16 4 4 16"/></svg></button></div>
+      <div class="pickMode" role="group" aria-label="回放范围">
+        <button type="button" id="oneDate" aria-pressed="true">单日</button>
+        <button type="button" id="manyDates" aria-pressed="false">日期范围</button>
+      </div>
+      <div class="dateSet" id="dateFrom"><span id="fromLabel">播放日</span><select id="fromYear" aria-label="开始年"></select><select id="fromMonth" aria-label="开始月"></select><select id="fromDate" aria-label="开始日"></select></div>
+      <div class="dateSet" id="dateTo" hidden><span>结束日</span><select id="toYear" aria-label="结束年"></select><select id="toMonth" aria-label="结束月"></select><select id="toDate" aria-label="结束日"></select></div>
+      <div class="pickRate"><label><input type="checkbox" id="useStill">每天只看末帧</label><label>倍速<select id="dateSpeed" aria-label="指定播放倍速"></select></label></div>
+      <div class="pickFoot"><span id="dateSummary" aria-live="polite"></span><button id="startDates" type="submit">开始播放</button></div>
+    </form>
+  </dialog>
+  <!--JOURNAL-->
+  <section class="almanac" aria-label="岛上观测">
+    <div class="dateLine">
+      <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4M8 15h2m4 0h2"/></svg><span id="islandDate"></span></h2>
+      <div id="lunarInfo" hidden>
+        <span id="lunarDate"></span>
+        <span><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="currentColor" opacity=".26"/><path id="moonLight"/></svg><span id="moonName"></span></span>
+        <span id="solarTerm" aria-label="当前节气"></span>
+      </div>
+    </div>
+    <div class="islandReadings">
+      <dl id="weatherGrid" aria-label="气象">
+        <div class="reading-temperature"><dt>气温</dt><dd id="temperature"></dd></div>
+        <div class="reading-wind"><dt>风力</dt><dd id="wind"></dd></div>
+        <div class="reading-rain"><dt>降水</dt><dd id="rain"></dd></div>
+        <div class="reading-humidity"><dt>相对湿度</dt><dd id="humidity"></dd></div>
+        <div class="reading-gust"><dt>阵风</dt><dd id="gust"></dd></div>
+        <div class="reading-flake"><dt>雪形</dt><dd id="flake"></dd></div>
+        <div class="reading-pressure"><dt>气压</dt><dd id="pressure"></dd></div>
+        <div class="reading-snow"><dt>积雪</dt><dd id="snow"></dd></div>
+        <div class="reading-hail"><dt>雹径</dt><dd id="hail"></dd></div>
+        <div class="reading-direction"><dt>风向</dt><dd id="direction"></dd></div>
+        <div class="reading-snowDelta"><dt>雪深变化</dt><dd id="snowDelta"></dd></div>
+        <div class="reading-branchIce"><dt>枝头结冰</dt><dd id="branchIce"></dd></div>
+      </dl>
+      <dl id="isleFigures" aria-label="邻岛观测" hidden></dl>
+      <dl class="lifeGrid" id="mainFigures" aria-label="岛上活动、生态与天象">
+        <div id="peopleRow" hidden><dt>人物</dt><dd><span id="peopleActivity"></span>
+          <button type="button" id="peopleBack" hidden aria-label="回看上一次人物活动"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8a7 7 0 1 1 1 6M3 3v5h5m2-2v4l3 2"/></svg>上次活动</button>
+          <button type="button" id="peopleDecision" hidden aria-expanded="false" aria-controls="peopleDecisionPanel" aria-label="人物决策">决策<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+          <span id="peopleDecisionPanel" hidden role="group" aria-label="人物行动与依据">
+            <span id="peopleHome"></span>
+            <span class="residentLine"><span id="keeperChoice"></span><span id="keeperStep" class="step"></span>
+              <button type="button" id="keeperFollow" aria-label="跟随守塔人" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M8 1v3m0 8v3M1 8h3m8 0h3"/><circle cx="8" cy="8" r="1"/></svg>跟随</button>
+            </span><small id="keeperCondition"></small>
+            <span class="residentLine"><span id="fisherChoice"></span><span id="fisherStep" class="step"></span>
+              <button type="button" id="fisherFollow" aria-label="跟随渔民" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M8 1v3m0 8v3M1 8h3m8 0h3"/><circle cx="8" cy="8" r="1"/></svg>跟随</button>
+            </span><small id="fisherCondition"></small>
+          </span>
+        </dd></div>
+        <div><dt>树种</dt><dd id="species"></dd></div>
+        <div><dt>动物</dt><dd id="animals"></dd></div>
+        <div><dt>地表</dt><dd><span id="bloom"></span><span id="moisture"></span><span id="seeds"></span></dd></div>
+        <div id="skyRow"><dt>天象</dt><dd><span id="skyShow"></span>
+          <select id="skyReview" aria-label="按岛历日期回看天象" title="完整回放天象最清晰的那一天" hidden></select>
+        </dd></div>
+      </dl>
+    </div>
+    <section id="harborTrend" hidden></section>
+    <section id="outlook" aria-labelledby="outlookTitle" hidden>
+      <div class="outlookHead">
+        <h3 id="outlookTitle">岛上天气预报</h3>
+        <span id="outlookTime"></span><span id="outlookMembers"></span>
+      </div>
+      <div id="outlookDaily" hidden>
+        <div class="outlookKey" aria-hidden="true">
+          <span>岛历日期</span><span>天气</span><span>气温范围</span>
+          <span>降水概率</span><span title="阵风 ≥ 13.9 m/s">强阵风概率</span>
+          <span title="积雪净增 ≥ 0.1 cm">积雪增加概率</span>
+        </div>
+        <ol id="outlookDays" aria-label="未来七个岛历日"></ol>
+      </div>
+      <dl id="outlookSummary">
+        <div class="odds"><dt>降水概率</dt><dd id="outlookPrecip"></dd></div>
+        <div class="odds"><dt title="阵风 ≥ 13.9 m/s">强阵风概率</dt><dd id="outlookGale"></dd></div>
+        <div class="odds"><dt title="积雪净增 ≥ 0.1 cm">积雪增加概率</dt><dd id="outlookSnow"></dd></div>
+        <div><dt>气温范围</dt><dd id="outlookTemp"></dd></div>
+      </dl>
+    </section>
+  </section>
+</section>
+<section class="stats" aria-label="容器与系统实测">
+  <div class="stat"><label>CPU 使用率</label><div class="row"><b id="cpu"></b><svg id="c1" viewBox="0 0 100 32" preserveAspectRatio="none"></svg></div></div>
+  <div class="stat"><label>已用内存</label><div class="row"><b id="mem"></b><svg id="c2" viewBox="0 0 100 32" preserveAspectRatio="none"></svg></div></div>
+  <div class="stat"><label>可用磁盘</label><div class="row"><b id="disk"></b><svg id="c3" viewBox="0 0 100 32" preserveAspectRatio="none"></svg></div></div>
+  <div class="stat"><label>系统一分钟负载</label><div class="row"><b id="load"></b><svg id="c4" viewBox="0 0 100 32" preserveAspectRatio="none"></svg></div></div>
+</section>
+<section class="telemetry" aria-label="容器与系统详细统计">
+  <div class="toolbar">
+    <div class="tabs" id="groups" aria-label="统计分类">
+      <button data-group="0">处理器</button><button data-group="1">内存</button><button data-group="2">磁盘</button><button data-group="3">网络</button><button data-group="4">系统负载</button>
+    </div>
+    <div class="choices" id="windows" aria-label="统计时间范围">
+      <button data-period="60" id="shortWindow">60 秒</button><button data-period="3600">1 小时</button><button data-period="21600">6 小时</button><button data-period="86400">全程</button>
+    </div>
+  </div>
+  <div class="metricLine">
+    <div class="reading"><span id="metricName"></span><output id="reading"></output></div>
+    <div class="channel" id="wire"><i></i><span id="connection"></span></div>
+  </div>
+  <div class="chartBox">
+    <div class="vertical" id="vertical"></div>
+    <div><div class="plot" id="plot">
+      <svg id="history" viewBox="0 0 1000 152" role="img" preserveAspectRatio="none">
+        <path d="M0 0H1000 M0 38H1000 M0 76H1000 M0 114H1000 M0 152H1000" class="gridline"/>
+        <path id="area" fill="currentColor" stroke="none" opacity=".09"/>
+        <path id="curve" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="cross" id="marker" hidden><span class="tooltip" id="tooltip"></span></div>
+    </div><div class="axis" id="axis"></div></div>
+  </div>
+  <div class="tablescroll">
+    <table aria-label="当前统计范围的指标">
+      <thead><tr><th>指标</th><th id="currentLabel">当前</th><th>平均</th><th>最低</th><th>峰值</th><th>峰值时间</th><th>样本数</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <div class="sectionEnd"><span id="extent"></span><button id="detailCsv">导出当前区间</button></div>
+</section>
+<div class="foot">
+  <span id="summary"></span>
+  <a id="offlineReplay" href="/replay.html" download="world-replay.html" hidden>下载最近 24 小时回放</a>
+  <button id="csv"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>导出回放数据</button>
+</div>
+</main>
+<script>
+"use strict";
+const live=/*LIVE*/;
+let data=/*PACKET*/;
+const skyNames=/*WEATHER_NAMES*/;
+/*SCENE*/
+/*CONTROLS*/
+
+;(() => {
+  if(typeof window==="undefined" || !/^https?:$/.test(location.protocol))return;
+  const button=document.getElementById("viewUpdate");
+  if(!button?.dataset?.release)return;
+  const check=async()=>{
+    if(document.hidden || !button.hidden)return;
+    try{
+      const r=await fetch("/health.json",{method:"HEAD",cache:"no-store",redirect:"error"});
+      const version=r.headers.get("X-Tide-View");
+      if(r.ok && version && version!==button.dataset.release)button.hidden=false;
+    }catch{}
+  };
+  button.onclick=()=>location.reload();
+  document.addEventListener("visibilitychange",check);
+  setInterval(check,60000);
+})();
+</script>
+</html>

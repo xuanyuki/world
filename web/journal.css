@@ -1,0 +1,61 @@
+.logPanel{position:absolute;inset:var(--head) 0 0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.journal:not([open]) .logPanel{display:none}
+.logFilters,.logPages{display:grid;align-items:center;font-size:13px;gap:4px;padding:6px 8px}
+.logFilters{grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(0,1fr)) 34px}
+.logLookup{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.logSearch{grid-column:1/-1;display:flex;align-items:center;gap:6px;min-width:0;border-radius:6px;padding:0 8px;border:1px solid var(--line);background:var(--page);color:var(--muted);cursor:text}
+.logSearch svg{width:16px;height:16px;flex:none}
+.logSearch:focus-within{outline:2px solid var(--sea);color:var(--sea)}
+.logSearch input{width:100%;min-width:0;min-height:29px;border:0;padding:3px 0;outline:0;background:transparent;color:var(--ink);cursor:text}
+.logFilters select{width:100%;min-width:0;border-radius:6px;padding:4px 1px;background:var(--page);color:var(--ink);border:1px solid var(--line)}
+.logFilters button,.logPages button{min-height:28px;color:var(--sea);border-radius:6px}
+.logFilters button:focus-visible,.logPages button:focus-visible,.logFilters select:focus-visible{outline-offset:0}
+.logPages{grid-template-columns:30px 30px minmax(0,1fr) 30px;border-top:1px solid var(--line)}
+.logPages button{min-height:32px}
+#logFirst{font-size:0;gap:0}
+#logFirst::before{content:"首页";font-size:13px}
+.logJump{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0}
+#logPage{width:5ch;min-width:0;min-height:30px;padding:2px;border:1px solid var(--line);border-radius:6px;
+  background:var(--page);color:var(--ink);cursor:text;text-align:center;appearance:textfield}
+#logPage::-webkit-inner-spin-button,#logPage::-webkit-outer-spin-button{appearance:none;margin:0}
+#logPage:focus-visible{outline-offset:0}
+#logTotal{color:var(--muted);white-space:nowrap}
+#logGo{flex:none;min-width:36px;font-weight:600}
+#events{overflow-anchor:none;position:static;min-height:0;inset:auto}
+#events .logEmpty{text-align:center;color:var(--muted);padding:24px 8px;font-size:13px}
+@media(min-width:400px) and (max-width:980px){
+  .journal .logLookup{grid-template-columns:7.5em 7.5em minmax(0,1fr)}
+  .logLookup .logSearch{grid-column:auto}
+}
+#events li[data-island-date]::before{
+  content:attr(data-island-date);display:block;padding:10px 10px 5px;margin:4px 3px 0;
+  border-top:1px solid var(--line);color:var(--sea);font-size:13px;font-weight:650
+}
+#events li:first-child::before{border:0;margin-top:0}
+#events button{grid-template-columns:6px minmax(0,1fr);gap:2px 8px;padding:7px 10px;align-items:baseline}
+#events button::before{width:6px;height:6px;align-self:center}
+#events li:first-child button::before{background:var(--line)}
+#events button time{font-size:12px;white-space:normal}
+#events button span{grid-column:2;line-height:1.5}
+#events span[data-category]::before{content:attr(data-category);color:var(--sea);font-size:12px;font-weight:600;white-space:nowrap;margin-right:.55em}
+#events button[aria-current=true]{background:var(--pale);color:var(--sea)}
+#events button[aria-current=true] time{color:inherit}
+#events li button[aria-current=true]::before,#events li button:hover::before{background:var(--sea)}
+@media(max-width:980px){
+  .logPanel{position:static;display:block}
+  .logFilters{grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(0,1fr)) 44px;padding:3px 14px 8px}
+  .logFilters select{padding:6px}
+  .logSearch input{min-height:34px;font-size:16px}
+  .logFilters button,.logPages button{min-height:32px}
+  .logPages{grid-template-columns:36px 36px minmax(0,1fr) 36px;gap:2px;max-width:420px;margin-inline:auto}
+  .logPages button,#logPage{min-height:38px}
+  #logPage{font-size:16px}
+}
+@media(min-width:640px) and (max-width:980px){
+  #events button{grid-template-columns:6px 190px minmax(0,1fr);align-items:baseline}
+  #events button span{grid-column:3}
+}
+
+#logsWindow{display:inline-flex;align-items:center;gap:3px;font-size:12px;text-decoration:none;color:var(--sea);padding:7px 3px;white-space:nowrap;letter-spacing:0}
+#logsWindow svg{width:13px;height:13px}#logsWindow:hover{text-decoration:underline}
+@media(min-width:981px){.journal:not([open]) #logsWindow{display:none}.journal summary{gap:7px;padding-inline:14px}}

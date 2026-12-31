@@ -1,0 +1,55 @@
+  <details class="journal" open>
+    <summary>守塔日志 <small id="count"></small><a id="logsWindow" href="/logs" target="_blank" rel="noopener" title="在新窗口查看守塔日志" hidden>独立页 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5M14 2 7 9M6 3H3v10h10v-3"/></svg></a></summary>
+    <div class="logPanel">
+      <div class="logFilters" role="group" aria-label="日志筛选">
+        <div class="logLookup">
+          <select id="logPlace" aria-label="日志地点">
+            <option value="all">全部地点</option>
+            <option value="main">灯塔岛</option>
+            <option value="east">东湾镇</option>
+            <option value="west">西礁</option>
+            <option value="sea">群岛海域</option>
+            <option value="sky">全岛共用</option>
+          </select>
+          <select id="logCategory" aria-label="日志类型">
+            <option value="">全部类型</option>
+            <option value="天象">天象</option>
+            <option value="气象灾害">气象灾害</option>
+            <option value="动物">动物</option>
+            <option value="植物">植物</option>
+            <option value="航行">航行</option>
+            <option value="人物">人物</option>
+            <option value="节庆节气">节庆节气</option>
+            <option value="建设">建设</option>
+            <option value="小镇">小镇</option>
+            <option value="生态">生态</option>
+            <option value="其他">其他</option>
+          </select>
+          <label class="logSearch">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+            <input type="search" placeholder="搜日志" id="logQuery" aria-label="搜索守塔日志" maxlength="200" enterkeyhint="search" autocomplete="off">
+          </label>
+        </div>
+        <select id="logYear" aria-label="岛历年份"></select>
+        <select id="logMonth" aria-label="岛历月份"></select>
+        <select id="logDay" aria-label="岛历日期"></select>
+        <button type="button" id="logClear">清空</button>
+      </div>
+      <ul id="events"></ul>
+      <div class="logPages" role="group" aria-label="日志分页">
+        <button type="button" id="logFirst" title="回到首页" aria-label="回到首页">第 1 页</button>
+        <button type="button" id="logPrev" title="上一页" aria-label="上一页">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+        </button>
+        <div class="logJump">
+          <input type="number" id="logPage" inputmode="numeric" enterkeyhint="go" min="1" step="1"
+                 aria-label="日志页码" aria-describedby="logTotal" autocomplete="off">
+          <span id="logTotal"></span>
+          <button type="button" id="logGo">跳转</button>
+        </div>
+        <button type="button" id="logNext" title="下一页" aria-label="下一页">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </details>
