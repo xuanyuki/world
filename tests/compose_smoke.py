@@ -25,9 +25,14 @@ def check():
     assert health["ok"], health
     assert b'id="isle"' in fetch("/")
     assert b'watchBar' in fetch("/logs")
+    system = fetch("/system")
+    assert b'id="chart"' in system and system == fetch("/system/")
+    snapshot = json.loads(fetch("/system.json"))
+    assert snapshot["source"] == "container" and len(snapshot["minutes"][-1]) == 21
+    assert "frames" not in snapshot and "events" not in snapshot
     assert b'const live=false;' in fetch("/replay.html")
     first = json.loads(fetch("/state.json"))
-    assert len(first["minutes"][-1]) == 21
+    assert len(first["minutes"][-1]) == 21 and snapshot["start"] == first["start"]
     assert first["events"] and first["harbor"]
     assert json.loads(fetch("/journal"))["start"] == first["start"]
     assert json.loads(fetch("/live.json"))["points"]

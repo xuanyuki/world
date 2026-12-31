@@ -73,7 +73,7 @@ def main():
     if not (1 <= port <= 65535 and 1 <= public_port <= 65535):
         raise ValueError("端口应介于 1 和 65535 之间")
     root = Path(os.environ.get("WORLD_DATA", "data")).resolve()
-    run(root, os.environ.get("WORLD_BIND", "127.0.0.1"), port, public_port, stop)
+    run(root, os.environ.get("WORLD_BIND", "0.0.0.0"), port, public_port, stop)
 
 
 if __name__ == "__main__":

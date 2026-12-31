@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     ports:
-      - "127.0.0.1:${WORLD_PORT:-8765}:8765"
+      - "${WORLD_BIND_IP:-0.0.0.0}:${WORLD_PORT:-8765}:8765"
     environment:
       WORLD_PORT: "${WORLD_PORT:-8765}"
     volumes:

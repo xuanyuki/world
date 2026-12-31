@@ -97,6 +97,8 @@ nav{gap:6px}.icon{width:39px;height:39px}
   #events button span{grid-column:3}
 }
 .foot{justify-content:flex-end;gap:16px;padding:16px 4px;font-size:13px;color:var(--muted)}
+#systemWindow{margin-right:auto}
+#systemWindow svg{height:14px;vertical-align:-2px}
 .foot button{padding:4px 0}.foot svg{width:16px}
 .foot a{padding:4px;color:var(--sea);text-underline-offset:3px}
 @media(max-width:850px){.bar{gap:12px;padding-inline:16px}.cap{padding:30px 18px 14px}}
@@ -322,7 +324,14 @@ html.islandExpanded{overflow:hidden}
 /*JOURNAL_CSS*/
 .viewStatus{display:flex;align-items:center;min-width:0}
 .viewStatus .status{white-space:nowrap}
-#presence{display:flex;align-items:center;gap:5px;margin-right:8px;min-width:0;color:var(--muted);font-size:14px;white-space:nowrap}
+#presence{display:flex;align-items:center;gap:5px;margin-right:8px;min-height:32px;min-width:28px;color:var(--muted);font-size:14px;white-space:nowrap}
+#presenceOptions{width:min(370px,92vw);max-height:90vh;overflow:auto;padding:20px;border-radius:16px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:14px;line-height:1.6}
+#presenceOptions::backdrop{background:#061f3280}
+#presenceOptions h2{margin:0;font-size:18px}
+#presenceOptions p{margin:10px 0;color:var(--muted)}
+#presenceOptions label{display:flex;align-items:center;gap:8px;min-height:42px;cursor:pointer}
+#presenceOptions input{width:18px;height:18px;accent-color:var(--sea)}
+#presenceOptions button{min-height:40px;width:100%;background:var(--pale);color:var(--sea)}
 #presence[hidden]{display:none}
 #presence svg{width:17px;height:17px;flex:none}
 #presenceCount{overflow:hidden;text-overflow:ellipsis}
@@ -714,22 +723,30 @@ html.islandExpanded{overflow:hidden}
   </div>
   <nav><span class="viewStatus">
       <span class="status" id="status" role="status"></span>
-      <span id="presence" role="status" aria-atomic="true" title="同一浏览器的多个标签页合并为 1 台，不同浏览器分别计数。" aria-label="同一浏览器的多个标签页合并为 1 台，不同浏览器分别计数。" hidden>
+      <button type="button" id="presence" aria-haspopup="dialog" aria-controls="presenceOptions" aria-label="在线设备计数选项" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
-        <span id="presenceCount"></span>
-      </span>
+        <span id="presenceCount" role="status" aria-atomic="true"></span>
+      </button>
     </span>
     <button class="icon" id="motion" aria-label="暂停画面" title="暂停画面"><svg viewBox="0 0 24 24"><path d="M3 7q2-3 6 0t6 0 6 0M3 12q2-3 6 0t6 0 6 0M3 17q2-3 6 0t6 0 6 0"/><path id="still" d="M4 3l16 18" stroke-width="2.4"/></svg></button>
     <button class="icon" id="save" aria-label="保存岛屿图片" title="保存岛屿图片"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
     <button class="icon" id="theme" aria-label="切换主题" title="切换主题"><svg class="moon" viewBox="0 0 24 24"><path d="M20.9 14A9 9 0 0 1 10 3.1 9.1 9.1 0 1 0 20.9 14Z"/></svg><svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M3 12H1m22 0h-2M12 3V1m0 22v-2M5 5l-1-1m16 16-1-1M5 19l-1 1M19 5l1-1"/></svg></button>
   </nav>
 </header>
-<button id="viewUpdate" type="button" hidden data-release="__TIDE_VIEW__" style="width:100%;margin:0 0 10px;background:var(--paper);border:1px solid var(--line);color:var(--sea);padding:8px;border-radius:9px;font-size:14px;cursor:pointer">发现新版 · 点击刷新页面</button>
+<dialog id="presenceOptions" aria-labelledby="presenceHeading" aria-describedby="presenceDefault">
+  <h2 id="presenceHeading">在线设备计数</h2>
+  <p id="presenceDefault">默认用本站随机标识合并同一浏览器的窗口。存储不可用时，各窗口单独计数。</p>
+  <label><input type="checkbox" id="presenceAssist" aria-describedby="presenceInfo presenceNotice">本页启用辅助去重</label>
+  <p id="presenceInfo">请在要合并的窗口分别开启。浏览器在本地用浏览器类型、移动模式、系统类别和临时随机数生成计数标识，每 15 分钟更换。服务器只收到临时计数标识，无法据此确认个人身份。</p>
+  <p id="presenceNotice" role="status">普通和私密窗口分开计数。设置不同或窗口无法通信时可能重复计数。取消勾选或刷新即可恢复默认。</p>
+  <form method="dialog"><button type="submit">关闭</button></form>
+</dialog>
+<button id="viewUpdate" type="button" hidden data-release="__TIDE_VIEW__" data-snapshot="__TIDE_SNAPSHOT__" style="width:100%;margin:0 0 10px;background:var(--paper);border:1px solid var(--line);color:var(--sea);padding:8px;border-radius:9px;font-size:14px;cursor:pointer">发现新版 · 点击刷新页面</button>
 <section class="postcard" id="islandPlayer" aria-label="小岛回放">
   <div class="image">
     <canvas id="isle" width="640" height="248" role="img" aria-label="灯塔、木屋与海边栈桥"></canvas>
     <div class="islandTime"><span id="islandClock"></span><span id="cycle"></span></div>
-    <select id="days" aria-label="选择观测日期" hidden></select>
+    <select id="days" aria-label="按现实时间选择历史分卷" title="最近 24 小时为滚动实况，历史卷按现实时间归档" hidden></select>
     <div class="cap"><b id="season"></b><button type="button" id="stopWatching" aria-label="结束跟随并恢复原景" title="结束跟随并恢复原景" hidden><span id="watchStep"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button><span id="tide"></span></div>
   </div>
   <nav id="places" aria-label="群岛观测点" hidden>
@@ -861,6 +878,7 @@ html.islandExpanded{overflow:hidden}
   </section>
 </section>
 <div class="foot">
+  <a id="systemWindow" href="/system" target="_blank" rel="noopener" title="在新窗口查看系统信息" hidden>系统信息 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5M14 2 7 9M6 3H3v10h10v-3"/></svg></a>
   <a id="offlineReplay" href="/replay.html" download="world-replay.html" hidden>下载最近 24 小时回放</a>
   <button id="csv"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>导出回放数据</button>
 </div>

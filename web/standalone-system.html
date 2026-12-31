@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>系统信息 · 潮汐岛</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23da5945' d='M5 6h10l-5-5zM6 7h8l2 11H4z'/%3E%3Cpath fill='%23fff0ba' d='M6 10h8v3H6z'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+:root{--page:#f1f7f6;--paper:#fff;--ink:#183848;--dim:#506c75;--line:#cddfdf;--sea:#086f75;--pale:#ddf3ee;--lit:#107456;--gold:#a85325;color-scheme:light}
+:root[data-mode=dark]{--page:#0e202c;--paper:#152e3c;--ink:#ecf7f2;--dim:#a2c0c8;--line:#304958;--sea:#79dfd6;--pale:#244752;--lit:#76e6ae;--gold:#ffbf82;color-scheme:dark}
+[hidden]{display:none!important}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 'Segoe UI','Microsoft YaHei UI','PingFang SC',sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1184px;margin:auto;padding:0 30px 30px}
+button,select,a{cursor:pointer;color:var(--sea);font:inherit;border:0;background:none;text-decoration:none;padding:0;min-height:40px}
+button,select{border-radius:8px}button:disabled{opacity:.5;cursor:default}a:hover,button:not(:disabled):hover,select:hover{background:var(--pale)}
+:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
+header,nav,a,.line,.readout,.tools,.choices,footer{display:flex;align-items:center;gap:14px}
+header{min-height:84px;gap:10px}h1,h2,p,dl,dd{margin:0}h1{font-size:25px;letter-spacing:.08em}h2{font-size:17px}
+nav{margin-left:auto;gap:6px}nav a,#theme{font-size:14px;padding:0 11px;border-radius:8px}#theme{display:grid;place-items:center}
+#theme svg,button svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.sun,[data-mode=dark] .moon{display:none}[data-mode=dark] .sun{display:block}
+small,.note,dt,footer,.stats,.readout,.line{color:var(--dim);font-size:13px}
+#brand{border-left:1px solid var(--line);margin-left:6px;padding-left:16px;font-size:14px}
+#viewUpdate,#issues{width:100%;color:var(--gold);padding:10px 16px;margin-bottom:12px;background:var(--paper);border-left:3px solid currentColor}
+.line{flex-wrap:wrap;min-height:50px;padding:2px 3px 12px;gap:6px 14px}
+#source{font-size:16px;font-weight:650;color:var(--ink)}#status,#health{color:var(--lit);font-weight:600}
+#status:not([data-state=live]),#health.warn{color:var(--gold)}#status:before,#health:before{content:'';display:inline-block;width:8px;height:8px;background:currentColor;border-radius:50%;margin-right:7px}
+.end{margin-left:auto}#retry{padding-inline:12px;border:1px solid var(--line)}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.instrument{display:grid;grid-template-columns:246px minmax(0,1fr)}
+#signals{display:grid;grid-template-rows:repeat(4,1fr);border-right:1px solid var(--line)}
+#signals button{position:relative;border-radius:0;text-align:left;display:grid;grid-template-columns:30px 1fr;gap:1px 10px;padding:15px 20px 15px 24px;align-content:center;color:var(--ink);font-size:14px}
+#signals button+button{border-top:1px solid var(--line)}#signals button[aria-pressed=true]{background:var(--pale);box-shadow:inset 4px 0 var(--sea)}
+#signals svg{color:var(--sea);width:24px;height:24px;align-self:center;grid-row:1/3}#signals strong{font-size:24px;font-weight:620;letter-spacing:-.02em;line-height:1.28;white-space:nowrap}
+#signals button:focus-visible{outline-offset:-4px}
+.plot{padding:21px 26px 17px;min-width:0;display:flex;flex-direction:column}
+.tools,.readout{flex-wrap:wrap;justify-content:space-between;gap:9px}
+select{max-width:100%;background:var(--paper);color:var(--ink);font-weight:650;font-size:16px;padding:0 8px;border:1px solid var(--line)}
+.choices{gap:2px;padding:3px;background:var(--page);border-radius:10px;font-size:13px}.choices button{min-height:34px;padding:0 13px;color:var(--dim);white-space:nowrap}
+.choices [aria-pressed=true],.choices [aria-pressed=true]:hover{background:var(--sea);color:var(--paper);font-weight:600}
+.readout{min-height:38px;margin:7px 0}.readout strong{color:var(--sea);font-size:15px}#cursorTime{margin-right:10px}
+#chart{width:100%;height:204px;display:block;flex:1 0 204px;touch-action:pan-y;cursor:crosshair;font:12px 'Segoe UI','Microsoft YaHei',sans-serif;overflow:visible}
+.stats{display:flex;justify-content:space-between;flex-wrap:wrap;gap:7px 15px;align-items:center;margin-top:9px}.stats b{color:var(--ink);margin-left:5px;font-weight:600}
+#export{margin-left:auto;font-size:13px;display:flex;align-items:center;gap:6px;padding:0 6px}
+.details,.checks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);padding:19px 26px 22px;gap:16px 38px}
+.details h2{margin-bottom:9px;font-size:15px}.details dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:5px;line-height:1.95}
+.details dd{font-size:14px;text-align:right}#monitor{margin:24px 0 0}.checks{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding-block:16px}
+.checks dd{font-weight:600;font-size:16px;margin-top:2px}.checks small{margin-left:12px;font-weight:400}
+#monitor .line{min-height:38px}#monitor h2{color:var(--ink)}footer{flex-wrap:wrap;padding:13px 3px;gap:6px}
+@media(max-width:960px){main{padding:0 18px 20px}.instrument{grid-template-columns:196px minmax(0,1fr)}#signals button{padding:14px;gap:3px;grid-template-columns:29px 1fr}#signals strong{font-size:21px}.plot{padding:15px}.choices button{padding:0 9px}.details,.checks{padding:16px;gap:16px}.details dd{font-size:13px}.checks small{display:block;margin-left:0}}
+@media(max-width:820px){.instrument{display:block}#signals{grid-template-rows:auto;grid-template-columns:repeat(4,1fr);border:0;border-bottom:1px solid var(--line)}#signals button{display:flex;align-items:flex-start;flex-direction:column;gap:4px}#signals svg{display:none}#signals button+button{border:0;border-left:1px solid var(--line)}#signals button[aria-pressed=true]{box-shadow:inset 0 -3px var(--sea)}.details{grid-template-columns:1fr 1fr}.details section:last-child{grid-column:1/-1}.details section:last-child dl{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}}
+@media(max-width:640px){main{padding:0 11px 16px}header{min-height:66px;gap:6px}header>svg{width:27px}h1{font-size:20px;letter-spacing:0}#brand{display:none}nav{gap:2px}nav a,#theme{font-size:13px;padding:0 7px}#theme{min-width:36px}.line{gap:6px 10px}.line,.note,footer,#monitor time{font-size:12px}#source{font-size:14px}.line .end{margin-left:0}#signals{grid-template-columns:1fr 1fr}#signals button{padding:11px 14px;font-size:13px;gap:2px}#signals button:nth-child(odd){border-left:0}#signals button:nth-child(n+3){border-top:1px solid var(--line)}#signals strong{font-size:20px}.tools{gap:10px}.choices{width:100%;display:grid;grid-template-columns:repeat(4,1fr)}.choices button{padding:0;font-size:13px;min-height:38px}.plot{padding:14px}#chart{height:168px;flex-basis:168px}.readout{margin-block:9px;gap:4px}.stats{font-size:12px;gap:4px 13px}.details,.checks,.details section:last-child dl{display:block}.details section+section{border-top:1px solid var(--line);margin-top:11px;padding-top:12px}.details h2{margin-bottom:4px}.checks>div{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.checks>div+div{margin-top:8px}.checks dd{font-size:14px;text-align:right}.checks small{display:inline;font-size:12px;margin-left:6px}#monitor{margin-top:17px}#monitor h2{font-size:16px}#monitor .end{margin-left:auto}.panel{border-radius:12px}}
+@media(max-width:370px){header>svg{display:none}nav a,#theme{padding:0 5px}h1{font-size:19px}.plot{padding:12px}.choices button{font-size:12px}#signals button{padding:10px}#signals strong{font-size:18px}.line{gap:4px 8px}.checks{padding:12px}}
+</style>
+<main>
+<header>
+  <svg width="34" height="40" viewBox="0 0 34 40" aria-hidden="true" shape-rendering="crispEdges"><path fill="#dd5a42" d="M16 2h2v3h3v2h3v3H10V7h3V5h3zM11 19h12v5H11zM9 29h16v5H9z"/><path fill="currentColor" d="M10 10h14v2H10zm1 2h2v5h-2zm10 0h2v5h-2zM8 17h18v2H8zm2 7h14v5H10z"/><path fill="#f8aa48" d="M14 12h6v4h-6z"/><path fill="var(--sea)" d="M2 34h8v2h6v-2h7v2h5v-2h5v4h-5v2h-5v-2h-7v2h-6v-2H2z"/></svg>
+  <h1>系统信息</h1><small id="brand">潮汐岛</small>
+  <nav aria-label="潮汐岛"><a href="/">群岛实况</a><a href="/logs">守塔日志</a>
+  <button id="theme" aria-label="切换主题" title="切换主题"><svg class="moon" viewBox="0 0 24 24"><path d="M20.9 14A9 9 0 0 1 10 3.1 9.1 9.1 0 1 0 20.9 14Z"/></svg><svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M3 12H1m22 0h-2M12 3V1m0 22v-2M5 5l-1-1m16 16-1-1M5 19l-1 1M19 5l1-1"/></svg></button></nav>
+</header>
+<button id="viewUpdate" hidden data-release="__TIDE_VIEW__">发现新版，点击刷新页面</button>
+<div class="line"><span id="source">采样服务</span><span id="status" data-state="loading" role="status">正在读取</span><button id="retry" hidden>重新连接</button><span class="end">北京时间 <time id="updated">—</time></span></div>
+<div class="panel">
+<div class="instrument">
+  <div id="signals" role="group" aria-label="即时数值，点击切换趋势图">
+    <button data-column="1"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>CPU 使用率<strong id="cpu">—</strong></button>
+    <button data-column="2"><svg viewBox="0 0 24 24"><path d="M2 6h20v11H2zM5 17v2m5-2v2m4-2v2m5-2v2M6 10v3m4-3v3m4-3v3m4-3v3"/></svg>已用内存<strong id="memory">—</strong></button>
+    <button data-column="4"><svg viewBox="0 0 24 24"><path d="m2 14 3-9h14l3 9M2 14h20v6H2zM6 17h.1m3 0h.1"/></svg>可用磁盘<strong id="disk">—</strong></button>
+    <button data-column="6"><svg viewBox="0 0 24 24"><path d="M7 4v16m-4-4 4 4 4-4m6 4V4m-4 4 4-4 4 4"/></svg>网络接收<strong id="network">—</strong></button>
+  </div>
+  <section class="plot" aria-label="资源趋势">
+    <div class="tools"><select id="metric" aria-label="趋势指标"></select>
+    <div class="choices" role="group" aria-label="趋势时段"><button data-range="60">1 分钟</button><button data-range="3600">1 小时</button><button data-range="21600">6 小时</button><button data-range="86400">24 小时</button></div></div>
+    <div class="readout"><div><time id="cursorTime"></time><strong id="reading">—</strong></div><span class="note" id="resolution"></span></div>
+    <svg id="chart" role="slider" tabindex="0" aria-label="采样数值，使用方向键查看相邻记录" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></svg>
+    <div class="stats"><span>最低<b id="low">—</b></span><span>平均<b id="avg">—</b></span><span>最高<b id="high">—</b></span>
+    <button id="export" disabled title="导出所选时段的全部资源采样"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>导出 CSV</button></div>
+  </section>
+</div>
+<div class="details">
+  <section><h2>处理器</h2><dl>
+    <div><dt>前两核占用</dt><dd id="cores">—</dd></div><div><dt>负载 1 / 5 / 15 分钟</dt><dd id="load">—</dd></div>
+    <div><dt>I/O 等待</dt><dd id="ioWait">—</dd></div><div><dt>进程数</dt><dd id="processes">—</dd></div>
+  </dl></section>
+  <section><h2>存储空间</h2><dl>
+    <div><dt>内存总量</dt><dd id="ramTotal">—</dd></div><div><dt>可用内存</dt><dd id="ramFree">—</dd></div>
+    <div><dt>交换已用 / 总量</dt><dd id="swap">—</dd></div><div><dt>磁盘总量</dt><dd id="diskTotal">—</dd></div>
+  </dl></section>
+  <section><h2>数据传输</h2><dl>
+    <div><dt>网卡状态</dt><dd id="linkState">—</dd></div><div><dt>网络发送</dt><dd id="upload">—</dd></div>
+    <div><dt>磁盘读取</dt><dd id="read">—</dd></div><div><dt>磁盘写入</dt><dd id="write">—</dd></div>
+  </dl></section>
+</div>
+</div>
+<section id="monitor"><div class="line"><h2>观测完整性</h2><span id="health">等待巡检</span><span class="end" id="volume"></span></div>
+<p id="issues" role="status" hidden></p>
+<dl class="checks"><div><dt>分钟采样</dt><dd id="minutes">—</dd></div><div><dt>群岛日账</dt><dd id="islandDays">—</dd></div><div><dt>本卷日志索引</dt><dd id="indexed">—</dd></div></dl>
+</section>
+<footer><span>采样与日账统计最近 24 小时内已启用的记录。</span><span id="scope"></span></footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const set=(id,value)=>{const e=$(id);if(e.textContent!==String(value))e.textContent=value};
+const valid=Number.isFinite;
+const numeric=n=>valid(n)?String(Number(n.toFixed(2))):'—';
+const stamp=seconds=>new Date((seconds+28800)*1000).toISOString().slice(0,19).replace('T',' ');
+const labels=['北京时间','CPU 使用率','已用内存','1 分钟负载','可用磁盘','网卡状态','网络接收','网络发送','核心 0 占用','核心 1 占用','磁盘读取','磁盘写入','可用内存','已用交换空间','5 分钟负载','15 分钟负载','I/O 等待','进程数','内存总量','磁盘总量','交换总量'];
+const units=['','%','MiB','','MiB','','B/s','B/s','%','%','B/s','B/s','MiB','MiB','','','%','','MiB','MiB','MiB'];
+function format(i,v){
+  if(!valid(v))return '—';
+  if(i===5)return v===1?'已连接':v===0?'未连接':'—';
+  if(units[i]==='%')return numeric(v)+'%';
+  if(units[i]==='MiB')return v>=1024?numeric(v/1024)+' GiB':numeric(v)+' MiB';
+  if(units[i]==='B/s'){
+    const scale=Math.min(3,Math.floor(Math.log2(Math.max(1,v))/10));
+    return numeric(v/1024**scale)+' '+['B/s','KiB/s','MiB/s','GiB/s'][scale];
+  }
+  return numeric(v);
+}
+const ranges=[...document.querySelectorAll('[data-range]')],signals=[...document.querySelectorAll('[data-column]')];
+for(const col of [1,2,4,6,7,10,11,3,14,15,8,9,12,13,16,17])$('metric').add(new Option(labels[col],col));
+let column=1,seconds=3600,minutes=[],points=[],info=null,latest=null,records=[],pinned=null;
+function theme(mode){
+  let saved=mode;
+  try{if(mode)localStorage.setItem('tide.theme',mode);else saved=localStorage.getItem('tide.theme')}catch{}
+  document.documentElement.dataset.mode=['light','dark'].includes(saved)?saved:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+}
+theme();
+$('theme').onclick=()=>theme(document.documentElement.dataset.mode==='dark'?'light':'dark');
+window.addEventListener('storage',e=>{if(e.key==='tide.theme'||e.key===null)theme()});
+$('viewUpdate').onclick=()=>location.reload();
+function updateNumbers(row){
+  if(!row || (latest && row[0]<latest[0]))return;
+  latest=row;
+  $('updated').dateTime=new Date(row[0]*1000).toISOString();
+  set('updated',stamp(row[0]).slice(5));
+  const keys={cpu:1,memory:2,disk:4,network:6,upload:7,read:10,write:11,ramFree:12,ramTotal:18,diskTotal:19,linkState:5,processes:17,ioWait:16};
+  for(const [key,i] of Object.entries(keys))set(key,format(i,row[i]));
+  const pair=(...cols)=>cols.map(i=>format(i,row[i])).join(' / ');
+  set('load',pair(3,14,15));set('cores',pair(8,9));set('swap',pair(13,20));
+}
+function healthReport(packet){
+  const h=packet.health,vm=packet.source==='vm';
+  set('source',vm?'虚拟机':'容器');
+  set('scope',vm?'各项资源为虚拟机实测值。':'单核、系统负载与 I/O 等待来自 Linux 内核。');
+  set('volume',`第 ${packet.day+1} 卷`+(valid(h.checked)?' · '+stamp(h.checked).slice(11)+' 巡检':''));
+  const missing=h.missingMinutes>0||h.missingDays>0;
+  set('health',h.ok?(missing?'有缺测':'正常'):'需要关注');
+  $('health').classList.toggle('warn',!h.ok||missing);
+  set('issues',(h.issues||[]).join('，'));$('issues').hidden=!$('issues').textContent;
+  for(const [name,gap,unit] of [['minutes','missingMinutes','分钟'],['islandDays','missingDays','天']]){
+    const detail=document.createElement('small');
+    detail.textContent=valid(h[gap])?(h[gap]?`缺 ${h[gap]} ${unit}`:'无缺测'):'';
+    $(name).replaceChildren(valid(h[name])?`${h[name]} ${unit}`:'—',detail);
+  }
+  set('indexed',valid(h.journal)?`${numeric(h.indexed)} / ${h.journal} 条`:'—');
+}
+// Missing values and unobserved stretches break a trace. They never count as zeroes.
+function series(rows,field,windowSeconds){
+  const step=windowSeconds===60?2:60;
+  const end=rows.at(-1)?.[0]??0,begin=end-windowSeconds;
+  const data=rows.filter(r=>r[0]>begin || (step===2&&r[0]===begin));
+  const values=data.map(r=>r[field]).filter(valid);
+  const low=values.length?Math.min(...values):null,high=values.length?Math.max(...values):null;
+  const avg=values.length?values.reduce((a,b)=>a+b,0)/values.length:null;
+  return {data,low,avg,high,begin,end,step,count:values.length};
+}
+function node(type,attrs,text){
+  const e=document.createElementNS('http://www.w3.org/2000/svg',type);
+  for(const [key,value] of Object.entries(attrs))e.setAttribute(key,value);
+  if(text!==undefined)e.textContent=text;
+  return e;
+}
+const chart=$('chart');
+let axes=null;
+function draw(){
+  const {data,low,avg,high,begin,end,step,count}=series(seconds===60?points:minutes,column,seconds);
+  records=data;
+  const width=chart.clientWidth,height=chart.clientHeight;
+  if(!width||!height)return;
+  const pad=width<440?48:66,top=10,bottom=height-28,right=width-5;
+  const fmt=n=>format(column,n);
+  set('resolution',`${step===2?'约 2 秒':'每分钟'}一笔 · ${count} 个有效值`);
+  set('low',fmt(low));set('avg',fmt(avg));set('high',fmt(high));
+  $('export').disabled=!records.length;
+  const parts=document.createDocumentFragment();
+  const text=(x,y,label,anchor='end')=>parts.append(node('text',{x,y,fill:'var(--dim)','text-anchor':anchor},label));
+  const unit=units[column];
+  const factor=unit==='B/s'?1024**Math.min(3,Math.floor(Math.log2(Math.max(1,high))/10)):1;
+  const gap=Math.max(high-low,unit==='%'?1:unit==='MiB'?4:column===17?4:.04);
+  const base=Math.max(0,low-gap*.18),ceiling=unit==='%'?Math.min(100,Math.max(base+1,high+gap*.2)):Math.max(high+gap*.18,base+gap);
+  const x=t=>pad+(right-pad)*(t-begin)/seconds;
+  const y=v=>bottom-(v-base)*(bottom-top)/(ceiling-base);
+  for(let i=0;i<=4;i++){
+    const v=base+(ceiling-base)*i/4,yy=y(v);
+    parts.append(node('path',{d:`M${pad} ${yy}H${right}`,stroke:'var(--line)','stroke-dasharray':i?'3 4':'none'}));
+    if(count)text(pad-8,yy+4,numeric(Number((v/factor).toFixed(width<440&&v/factor>100?0:2)))+(unit==='%'?'%':''));
+  }
+  if(data.length){
+    const n=width<440?2:width<640?3:5;
+    for(let i=0;i<=n;i++){
+      const t=begin+seconds*i/n;
+      text(x(t),height-5,stamp(t).slice(seconds===60?14:11,seconds===60?19:16),i===0?'start':i===n?'end':'middle');
+    }
+  }
+  if(unit==='B/s'||unit==='MiB')set('resolution',$('resolution').textContent+' · '+(unit==='MiB'?'MiB':['B/s','KiB/s','MiB/s','GiB/s'][Math.round(Math.log2(factor)/10)]));
+  if(!count)text((right+pad)/2,height/2,data.length?'这个时段没有测到该指标':'等待新的采样', 'middle');
+  let line='',shade='',previous=null,start=null;
+  function close(){
+    if(!previous)return;
+    shade+=`L${x(previous[0])} ${bottom}H${x(start[0])}Z`;
+    if(previous===start)parts.append(node('circle',{cx:x(start[0]),cy:y(start[column]),r:2.7,fill:'var(--sea)'}));
+    previous=null;
+  }
+  for(const row of data){
+    if(!valid(row[column])){close();continue}
+    if(previous&&row[0]-previous[0]>step*1.55)close();
+    if(!previous)start=row;
+    const xy=(previous?'L':'M')+x(row[0]).toFixed(2)+' '+y(row[column]).toFixed(2);
+    line+=xy;shade+=xy;previous=row;
+  }
+  close();
+  parts.append(node('path',{d:shade,fill:'var(--sea)',opacity:.08}),node('path',{d:line,stroke:'var(--sea)',fill:'none','stroke-width':data.length>500?1.2:2,'stroke-linejoin':'round','stroke-linecap':'round'}));
+  axes={x,y,top,bottom,pad,right,begin,step};
+  parts.append(node('g',{id:'marker'}));
+  chart.replaceChildren(parts);
+  chart.setAttribute('aria-valuemax',Math.max(0,data.length-1));
+  if(pinned!==null&&pinned<data[0]?.[0])pinned=null;
+  inspect(pinned);
+}
+function inspect(time){
+  if(!axes)return;
+  const {x,y,top,bottom,step}=axes,marker=$('marker');
+  let index=records.length-1;
+  if(time!==null)while(index>0&&Math.abs(records[index-1][0]-time)<=Math.abs(records[index][0]-time))index--;
+  let row=records[index];
+  if(row&&time!==null&&Math.abs(row[0]-time)>step*.8)row=null;
+  const at=row?.[0]??time,v=row?.[column];
+  marker.replaceChildren();
+  set('cursorTime',valid(at)?stamp(at).slice(5):'');set('reading',valid(v)?format(column,v):'暂无采样');
+  chart.setAttribute('aria-valuenow',Math.max(0,index));
+  chart.setAttribute('aria-valuetext',`${$('cursorTime').textContent} ${labels[column]} ${$('reading').textContent}`);
+  if(!valid(at))return;
+  if(time!==null)marker.append(node('path',{d:`M${x(at)} ${top}V${bottom}`,stroke:'var(--gold)','stroke-dasharray':'4 3'}));
+  if(valid(v))marker.append(node('circle',{cx:x(at),cy:y(v),r:4.5,fill:'var(--gold)',stroke:'var(--paper)','stroke-width':2}));
+}
+function choose(i,span){
+  column=i;seconds=span;pinned=null;
+  $('metric').value=i;
+  for(const item of signals)item.setAttribute('aria-pressed',+item.dataset.column===i);
+  for(const item of ranges)item.setAttribute('aria-pressed',+item.dataset.range===span);
+  draw();
+}
+for(const item of signals)item.onclick=()=>choose(+item.dataset.column,seconds);
+for(const item of ranges)item.onclick=()=>choose(column,+item.dataset.range);
+$('metric').onchange=e=>choose(+e.target.value,seconds);
+function probe(e){
+  if(!axes||!records.length)return;
+  const {pad,right,begin}=axes;
+  const amount=(e.clientX-chart.getBoundingClientRect().left-pad)/(right-pad);
+  pinned=begin+seconds*Math.max(0,Math.min(1,amount));inspect(pinned);
+}
+chart.onpointermove=e=>{if(e.pointerType==='mouse'||e.buttons)probe(e)};
+chart.onpointerdown=probe;
+chart.onpointerleave=e=>{if(e.pointerType==='mouse'){pinned=null;inspect(null)}};
+chart.onblur=()=>{pinned=null;inspect(null)};
+chart.onkeydown=e=>{
+  const i=+chart.getAttribute('aria-valuenow');
+  const next={ArrowLeft:i-1,ArrowDown:i-1,ArrowRight:i+1,ArrowUp:i+1,Home:0,End:records.length-1,Escape:null};
+  if(!Object.hasOwn(next,e.key)||!records.length)return;
+  e.preventDefault();
+  pinned=next[e.key]===null?null:records[Math.min(records.length-1,Math.max(0,next[e.key]))][0];inspect(pinned);
+};
+$('export').onclick=()=>{
+  const header=labels.map((label,i)=>label+(units[i]?' ('+units[i]+')':''));
+  const csv=[header,...records.map(r=>[stamp(r[0]),...r.slice(1).map(n=>valid(n)?n:'')])];
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob(['\ufeff',csv.map(row=>row.join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  link.download=`潮汐岛_系统采样_${seconds}s_${stamp(records.at(-1)[0]).replace(/[-: ]/g,'')}.csv`;
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+};
+new ResizeObserver(draw).observe(chart);
+choose(1,3600);
+// Never fetch the island packet or enroll this monitor as a viewer.
+let pollTimer,request,nextHistory=0,missingPulse=true,networkError=false,historyError=false;
+function connection(){
+  const stopped=info&&info.status!=='running';
+  const state=networkError?'offline':stopped?'stopped':missingPulse||historyError?'stale':'live';
+  $('status').dataset.state=state;
+  set('status',{offline:latest?'连接中断，保留上次采样':'连接中断',stopped:'观测已停止',stale:historyError?'分钟记录待更新':'等待即时采样',live:'实时采样'}[state]);
+  $('retry').hidden=state==='live';
+  if(networkError||historyError){set('health','等待更新');$('health').classList.add('warn')}
+}
+async function fetchJSON(url,signal){
+  const response=await fetch(url,{cache:'no-store',signal,mode:'same-origin',redirect:'error'});
+  if(!response.ok)throw Error();
+  const version=response.headers.get('X-Tide-View');
+  if(version&&version!==$('viewUpdate').dataset.release)$('viewUpdate').hidden=false;
+  return response.json();
+}
+async function poll(){
+  if(document.hidden||request)return;
+  const call=request=new AbortController();
+  const timeout=setTimeout(()=>call.abort(),5200);
+  const need=performance.now()>=nextHistory;
+  const last=minutes.at(-1)?.[0];
+  const url='/system.json'+(valid(last)?'?since='+last:'');
+  try{
+    const [live,history]=await Promise.allSettled([fetchJSON('/live.json',call.signal),need?fetchJSON(url,call.signal):null]);
+    if(call!==request||document.hidden)return;
+    if(need){
+      historyError=history.status!=='fulfilled';
+      if(!historyError){
+        const snapshot=history.value;
+        if(info&&info.start!==snapshot.start){location.reload();return}
+        info=snapshot;healthReport(info);
+        if(Array.isArray(info.minutes)){
+          minutes=info.minutes;
+          if(seconds!==60)draw();
+          updateNumbers(minutes.at(-1));
+        }
+        nextHistory=performance.now()+14800;
+      }
+    }
+    networkError=live.status!=='fulfilled';
+    if(!networkError){
+      const rows=live.value.points;
+      missingPulse=!rows?.length;
+      if(!missingPulse){
+        points=rows;updateNumbers(points.at(-1));
+        if(seconds===60)draw();
+      }
+    }
+    if(networkError||missingPulse)nextHistory=0;
+    connection();
+  }finally{
+    clearTimeout(timeout);
+    if(request===call){request=null;if(!document.hidden)pollTimer=setTimeout(poll,networkError?4000:2000)}
+  }
+}
+function suspend(){clearTimeout(pollTimer);request?.abort();request=null}
+function resume(){suspend();nextHistory=0;poll()}
+$('retry').onclick=resume;
+document.addEventListener('visibilitychange',()=>document.hidden?suspend():resume());
+window.addEventListener('pagehide',suspend);
+window.addEventListener('pageshow',event=>{if(event.persisted)resume()});
+window.addEventListener('online',resume);
+poll();
+</script>
+</html>

@@ -1,5 +1,6 @@
 """One set of assets for the live view, archived days and portable HTML."""
 from hashlib import sha256
+from secrets import token_hex
 import json
 from pathlib import Path
 import threading
@@ -51,6 +52,32 @@ def archive_delta(old, new):
     return {"base":old["last"], "set":fields, "lists":lists}
 
 
+class StreamBases:
+    """Two immutable live packets, shared across all viewers of this server.
+
+    Equal timestamps alone do not guarantee equal frames, logs or archives.
+    Bound the lifetime of tokens and never put them in the persisted world.
+    """
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.recent = {}
+
+    def token(self, state):
+        with self.lock:
+            for key, packet in self.recent.items():
+                if packet is state:
+                    return key
+            if len(self.recent) == 2:
+                del self.recent[next(iter(self.recent))]
+            key = token_hex(12)
+            self.recent[key] = state
+            return key
+
+    def resume(self, key):
+        with self.lock:
+            return self.recent.get(key)
+
+
 class StreamFrame:
     """One immutable encoded message per channel, shared across visible tabs."""
     def __init__(self):
@@ -91,12 +118,15 @@ def prepare():
     if page.count("/*PACKET*/") != 1 or page.count("/*LIVE*/") != 1:
         raise ValueError("页面缺少实况数据标记")
     logs = source("standalone-logs.html")
-    release = sha256((page + logs).encode()).hexdigest()[:16]
-    return release, page.replace("__TIDE_VIEW__", release), logs.replace("__TIDE_VIEW__", release)
+    system = source("standalone-system.html")
+    release = sha256((page + logs + system).encode()).hexdigest()[:16]
+    return release, *(view.replace("__TIDE_VIEW__", release) for view in (page, logs, system))
 
 
-VIEW_RELEASE, PAGE, LOGS = prepare()
+VIEW_RELEASE, PAGE, LOGS, SYSTEM = prepare()
 
 
-def html(data, live):
-    return PAGE.replace("/*LIVE*/", "true" if live else "false").replace("/*PACKET*/", serialized(data))
+def html(data, live, snapshot=None):
+    tag = f'data-snapshot="{snapshot}"' if live and snapshot else ''
+    page = PAGE.replace('data-snapshot="__TIDE_SNAPSHOT__"', tag, 1)
+    return page.replace("/*LIVE*/", "true" if live else "false").replace("/*PACKET*/", serialized(data))

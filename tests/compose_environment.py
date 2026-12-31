@@ -38,6 +38,7 @@ def check_assets():
         assert "/*PACKET*/" not in page and "/*CONTROLS*/" not in page
         assert gzip.decompress(gzip.compress(page.encode())).decode() == page
     assert "watchBar" in pages.LOGS and pages.VIEW_RELEASE in pages.LOGS
+    assert 'id="chart"' in pages.SYSTEM and pages.VIEW_RELEASE in pages.SYSTEM
 
 
 if __name__ == "__main__":
