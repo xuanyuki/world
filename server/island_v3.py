@@ -1,14 +1,15 @@
-"""Island simulation in ten-second ticks. Persistence and sampling live in runtime.py."""
+"""Island simulation in four ticks per calendar date. Persistence and sampling live in runtime.py."""
 import copy
 import math
 import random
 
-from climate import WEATHER, SNOW, clamp, soil_delta, temperature_at
-from nature import advance_nature, moon_anchor
+from climate import WEATHER, SNOW, calendar_fluxes, clamp, soil_delta, temperature_at
+from nature import _SYNODIC_TICKS, advance_nature, moon_anchor
+from sim_clock import elapsed_at, first_tick, hour_at, volume_tick
 from daily_weather_core import advance_daily_weather
 from weather_log import weather_highlight
 from island_mind import decide_people
-from daily_sky import advance_daily_sky, daily_sky_notes
+from daily_sky import advance_daily_sky, daily_sky_notes, observed_sky
 from almanac import marks as calendar_marks, festival as calendar_festival
 from granivores import advance_feeders
 from forecast import outlook, tomorrow
@@ -23,6 +24,7 @@ import preparations
 import resident_day
 
 SEASONS = ("春", "夏", "秋", "冬")
+# Historical packet coordinates stay at k / 6 on both clocks.
 SPEED = 6
 STEP = 60 // SPEED
 DAY = 1440 * SPEED
@@ -37,12 +39,20 @@ VISIT_TICKS = {
 }
 
 
-def visible_visit(item, cutover):
+def visible_visit(item, cutover, clock_from=None):
     """Keep nature's original population cooldown separate from time in view."""
     if item['at'] < cutover:
         return item.copy()
     low, high = VISIT_TICKS[item['kind']]
     ticks = low + item['seed'] % (high - low + 1)
+    if clock_from is not None and item['at'] >= clock_from:
+        quarter = item['at'] % 4
+        if item['kind'] in ('dolphin', 'butterfly', 'egret'):
+            ticks = min(ticks, 3 - quarter)
+        elif item['kind'] == 'firefly':
+            ticks = min(ticks, (1 - quarter) % 4)
+        else:
+            ticks = min(ticks, 4 - quarter)
     return dict(item, brief=True, until=min(item['until'], item['at'] + ticks))
 
 
@@ -107,9 +117,14 @@ def moment(k):
 
 
 class World:
-    def __init__(self, epoch, day, seed=None, *, crew_from=0, catch_from=0):
+    def __init__(self, epoch, day, seed=None, *, crew_from=0, catch_from=0, clock_from=None):
         self.epoch, self.day = epoch, day
+        self.clock_from = clock_from
+        self.volume_start = volume_tick(day, clock_from)
         self.life = copy.deepcopy(seed) if seed is not None else initial_life()
+        if clock_from is not None:
+            self.tide_phase = [clock_from * math.tau / 745 + self.life['tideA'],
+                               clock_from * math.tau / 360 + self.life['tideB']]
         self.calendar_from = self.life.get("calendarFrom", math.inf)
         self.daily_from = self.life.get("dailyWeatherFrom", math.inf)
         self.people_from = self.life.get("peopleFrom", math.inf)
@@ -121,7 +136,7 @@ class World:
         self.meals, self.routines, self.prep_results = [], [], []
         pending = (self.life.get("mind") or {}).get("prepared")
         self.carried_prep = (dict(forTick=pending[0], action=pending[1])
-                             if pending and pending[0] == day * DAY else None)
+                             if pending and pending[0] == self.volume_start else None)
         self.rests = None
         self.decisions = []
         self.harbor_from = self.life.get('harborFrom', math.inf)
@@ -133,25 +148,55 @@ class World:
         self.rows, self.cpu_total, self.cpu_count = 0, 0., 0
         self.max_mem, self.min_disk, self.peak = None, math.inf, 0.
         self.last_sec = None
-        self.tick = day * DAY - 1
+        self.tick = self.volume_start - 1
         self.current = None
         self.original_builds = None
         self.build_history = []
         self.climate = []
         self.forecast_source = self.forecast = None
-        carried = (visible_visit(item, self.life.get('snowFrom', 0)) for item in self.life.get('animals', ()))
-        self.animals = [item for item in carried if item['until'] > day * DAY]
-        self.animals.extend(item.copy() for item in self.life.get("feeders", ()) if item["until"] > day*DAY)
+        carried = (visible_visit(item, self.life.get('snowFrom', 0), clock_from) for item in self.life.get('animals', ()))
+        self.animals = [item for item in carried if item['until'] > self.volume_start]
+        self.animals.extend(item.copy() for item in self.life.get("feeders", ()) if item["until"] > self.volume_start)
         prior_ship = self.life.get('passage')
-        self.vessels = [prior_ship.copy()] if prior_ship and prior_ship['until'] > day * DAY else []
-        self.shows = [item.copy() for item in self.life.get('shows',[]) if item['until']>day*DAY]
+        self.vessels = [prior_ship.copy()] if prior_ship and prior_ship['until'] > self.volume_start else []
+        self.shows = [item.copy() for item in self.life.get('shows',[]) if item['until']>self.volume_start]
+
+    def calendar_clock(self, k):
+        return self.clock_from is not None and k >= self.clock_from
+
+    def tide_at(self, k):
+        if not self.calendar_clock(k):
+            return round(50 + 39 * math.sin(k * math.tau / 745 + self.life['tideA']) +
+                         7 * math.sin(k * math.tau / 360 + self.life['tideB']))
+        # Anchor both semidiurnal constituents on the last historical phases.
+        # The lunar tide slips by two cycles per synodic month relative to the sun.
+        a, b = self.tide_phase
+        d = k - self.clock_from
+        return round(50 + 39 * math.sin(a + d * math.pi * (1 - 4 / _SYNODIC_TICKS)) +
+                     7 * math.sin(b + d * math.pi))
+
+    def temperature(self, k, hour):
+        c = self.life['climate']
+        start = (c['k'] % 4) * 6 if self.calendar_clock(k) else hour - (k-c['k'])/60
+        return temperature_at(c, start, hour)
+
+    def resident_schedule(self, k, hour, tide):
+        # Preserve one dated decision and one settlement. The work period
+        # is independent of the weather and wildlife random streams.
+        if self.calendar_clock(k):
+            rng = random.Random(f"resident-hours:1:{self.life['seed']}:{k}")
+            hour = rng.choices((7, 9, 12, 15, 17, 20, 22), (16, 20, 18, 19, 14, 10, 3))[0]
+            tide = self.tide_at(k + hour / 6)
+        return hour, tide
 
     def snow_step(self, k, hour, start):
         a, c = self.life, self.life['climate']
         snow, ice = a.get('snow', 0), a.get('ice', 0)
         if start:
-            instant = temperature_at(c, hour - (k-c["k"])/60, hour)
-            if 'solarAmp' in c:
+            instant = self.temperature(k, hour)
+            if self.calendar_clock(k):
+                self.fluxes = calendar_fluxes(a, snow_fluxes, k % 4)
+            elif 'solarAmp' in c:
                 span = 4 if k >= self.daily_from else 30
                 mid = hour + (span-1-k%span)/120
                 temp = temperature_at(c, hour - (k-c["k"])/60, mid)
@@ -186,18 +231,21 @@ class World:
         a['snow'] = round(clamp(row[9] + count * ds, 0, 30), 5)
         a['ice'] = round(clamp(row[11] + count * di, 0, 1), 5) if len(row) > 10 else 0
         retained = a.get('branchWater', 0)
-        if temperature_at(c, hour - (k-c["k"])/60, hour) >= 0:
+        if self.temperature(k, hour) >= 0:
             retained *= .975
         a['branchWater'] = round(clamp(retained + water + min(snow, melt) * .55, 0, 1), 6)
 
     def environment(self, k, key, tide):
         a = self.life
-        hour = (self.epoch/3600 + 8 + k/60) % 24
+        calendar = self.calendar_clock(k)
+        hour = hour_at(self.epoch, k, self.clock_from)
         old = a.get('climate')
         changed = not old or k // 4 != old['k'] // 4
         if changed:
             prev = a['weather']
-            advance_daily_weather(a, random.Random(key ^ k ^ 0x434C494D415445), k, hour)
+            draw = dict(a, clockFrom=self.clock_from) if calendar else a
+            advance_daily_weather(draw, random.Random(key ^ k ^ 0x434C494D415445), k, hour)
+            a['weather'], a['climate'] = draw['weather'], draw['climate']
             c = a['climate']
             # Use the carried observation across midnight and restarts. Changing
             # flakes, gusts or intensity alone should not repeat a warning.
@@ -220,6 +268,8 @@ class World:
                 source['stormsFrom'] = a['stormsFrom']
             source['calendarFrom'] = self.calendar_from
             source['dailyWeatherFrom'] = self.daily_from
+            if calendar:
+                source['clockFrom'] = self.clock_from
             self.forecast_source = k, source
             self.forecast = None
         self.snow_step(k, hour, changed or k == cutover or k != self.tick + 1 or not self.climate)
@@ -229,32 +279,50 @@ class World:
             # snow_step has already prepared next minute's stocks.
             # Feed only this date's observed snow to the residents.
             view = dict(a, snow=self.climate[-1][9])
+            work_hour, work_tide = self.resident_schedule(k, hour, tide)
+            if calendar:
+                view['climate'] = dict(a['climate'], t=self.temperature(k, work_hour))
             self.rests = {} if k >= max(self.catch_from, self.harbor_from, self.services_from) else None
-            trips, decision = decide_people(view, rng, k, hour, tide,
+            trips, decision = decide_people(view, rng, k, work_hour, work_tide,
                                             record_catch=k >= self.catch_from, rests=self.rests)
             a['mind'] = view['mind']
             self.people.extend(trips)
             self.decisions.append(decision)
-            sky, notes = advance_daily_sky(a, random.Random(key ^ k ^ 0x534B59444159), k, hour, old)
+            sky, notes = advance_daily_sky(a, random.Random(key ^ k ^ 0x534B59444159), k, hour, old,
+                                            calendar=calendar)
             self.shows.extend(sky)
             self.events.extend([moment(k), note] for note in notes)
+        elif calendar:
+            event = observed_sky(a, k)
+            if event:
+                self.shows.append(event)
         peak = daily_sky_notes(a, k)
         self.events.extend([moment(k), note] for note in peak)
         active = a.get('optics',{}).get('active')
         if active and active['until'] <= k:
             del a['optics']['active']
         if k % 5 == 0:
-            animals, shows, notes = advance_nature(a, random.Random(key ^ k ^ 0x4E4154555245), k, hour, tide)
-            self.animals.extend(visible_visit(item, cutover) for item in animals)
-            if k >= self.calendar_from:
-                feeders, feeding = advance_feeders(a, random.Random(key ^ k ^ 0x464545444552), k, hour)
-                self.animals.extend(feeders)
-                notes.extend(feeding)
+            # Wildlife samples the current thermometer. Keep the immutable
+            # daily opening for future solar interpolation and restoration.
+            opening = a['climate']
+            if calendar:
+                a['climate'] = dict(opening, t=self.temperature(k, hour))
+            try:
+                animals, shows, notes = advance_nature(a, random.Random(key ^ k ^ 0x4E4154555245), k, hour, tide)
+                self.animals.extend(visible_visit(item, cutover, self.clock_from) for item in animals)
+                if k >= self.calendar_from:
+                    feeders, feeding = advance_feeders(a, random.Random(key ^ k ^ 0x464545444552), k, hour,
+                                                        calendar=calendar)
+                    self.animals.extend(feeders)
+                    notes.extend(feeding)
+            finally:
+                a['climate'] = opening
             self.shows.extend(shows)
             ferry = (a.get('exchange') or {}).get('visit')
             if ('vesselsFrom' in a and k >= a['vesselsFrom'] and 'boat' not in a['builds']
                     and not (ferry and ferry[0] <= k < ferry[0]+4)):
-                vessel = advance_passage(a, random.Random(key ^ k ^ 0x50415353414745), k, hour, tide)
+                vessel = advance_passage(a, random.Random(key ^ k ^ 0x50415353414745), k, hour, tide,
+                                         calendar=calendar)
                 if vessel:
                     self.vessels.append(vessel)
                     notes.append(vessel['title'])
@@ -284,7 +352,12 @@ class World:
         town = a['harbor']
         prev = town['last']
         weather = self.climate[-1] if self.climate and self.climate[-1][0] == k else None
-        row = harbor_world.advance(town, k, self.last, weather, a['seed'],
+        hour, tide = self.resident_schedule(k, hour_at(self.epoch, k, self.clock_from), self.last[9])
+        frame = self.last
+        if weather and self.calendar_clock(k):
+            frame, weather = frame.copy(), weather.copy()
+            frame[9], weather[1] = tide, self.temperature(k, hour)
+        row = harbor_world.advance(town, k, frame, weather, a['seed'],
                                    winter_reserve=k >= self.services_from)
         self.harbor.append(row)
         # Record changes in the settlement, not every harvest or market day.
@@ -323,14 +396,15 @@ class World:
             # waiting list is seen by the relief shift and uses no free seat.
             care = public['care']
             available = care if (not public['waiting'] and public['new'] < 2 * care) else 0
-            hour = (self.epoch / 3600 + 8 + k / 60) % 24
             exchange, visit, note = island_exchange.advance(
-                a.get('exchange'), row, self.last, weather, a['seed'], people=self.people[-2:],
+                a.get('exchange'), row, frame, weather, a['seed'], people=self.people[-2:],
                 decision=decision, festival=holiday, storm=(a.get('climate') or {}).get('storm', 0),
                 hour=hour, clinic_open=available,
                 stores=a['mind']['stores'] if k >= self.catch_from and decision else None,
                 closed=bool(self.vessels and self.vessels[-1]['until'] > k))
             a['exchange'] = exchange
+            view = (dict(a, climate=dict(a['climate'], t=weather[1]))
+                    if weather and self.calendar_clock(k) else a)
             if visit is not None:
                 if visit[4] == island_exchange.CLINIC:
                     public['new'] += 1
@@ -352,20 +426,20 @@ class World:
                 today = [trip for trip in self.people[-2:] if trip['at'] == k]
                 change = None
                 if k >= self.crew_from:
-                    change = crew_team.settle(a, decision, today, k, hour, self.last[9], weather[9])
+                    change = crew_team.settle(view, decision, today, k, hour, tide, weather[9])
                 if not change and k >= self.catch_from and k >= self.daily_from:
-                    change = preparations.settle(a, k, hour, self.last[9], decision, today,
+                    change = preparations.settle(view, k, hour, tide, decision, today,
                                                  lambda: self.next_date(publish))
                 if change:
                     roster, note = change
                     self.people[len(self.people) - len(today):] = roster
                     self.events.append([moment(k), note])
             if k >= self.catch_from and decision:
-                meal = island_kitchen.settle(a, k, hour, decision, self.people[-2:], visit)
+                meal = island_kitchen.settle(view, k, hour, decision, self.people[-2:], visit)
                 if meal:
                     self.meals.append(meal)
                 self.routines.append(resident_day.settle(
-                    a, decision, self.people[-2:], visit, meal, self.rests, hour, holiday,
+                    view, decision, self.people[-2:], visit, meal, self.rests, hour, holiday,
                     town_row=row))
                 self.rests = None
             # One compact row per observed date, including any visiting patient.
@@ -378,8 +452,9 @@ class World:
         m = int(row['minute'])
         if self.day != m // 1440:
             raise ValueError('Observation and replay volume do not match')
-        first = max(m * SPEED, self.tick + 1)
-        end = min(target, (m + 1) * SPEED - 1)
+        opened = first_tick(m, self.clock_from)
+        first = max(opened, self.tick + 1)
+        end = min(target, first_tick(m + 1, self.clock_from) - 1)
         if end < first:
             return
         self.current = row
@@ -389,9 +464,9 @@ class World:
         resumed = a['previous'] is not None and m > a['previous'] + 1
         if a['previous'] != m:
             if resumed:
-                self.events.append([m, f"采样间隔 {m - a['previous']} 分钟"])
+                self.events.append([moment(opened), f"采样间隔 {m - a['previous']} 分钟"])
             if link is not None and a['link'] is not None and link != a['link']:
-                self.events.append([m, '网络已连接' if link else '网络断开'])
+                self.events.append([moment(opened), '网络已连接' if link else '网络断开'])
             if cpu is not None:
                 self.cpu_total += cpu
                 self.cpu_count += 1
@@ -408,8 +483,7 @@ class World:
                 notes = calendar_marks(k, self.anchor)
                 self.events.extend([moment(k),note] for note in notes)
             season = k // SEASON % 4
-            tide = round(50 + 39 * math.sin(k * math.tau / 745 + a['tideA']) +
-                         7 * math.sin(k * math.tau / 360 + a['tideB']))
+            tide = self.tide_at(k)
             if k % SEASON == 0:
                 self.events.append([moment(k), f'第 {k // 1440 + 1} 轮 · 入{SEASONS[season]}'])
             peak = self.environment(k, key, tide)
@@ -419,8 +493,8 @@ class World:
                 soil_state = a
                 if 'solarAmp' in a.get('climate',{}):
                     c = a['climate']
-                    hour = (self.epoch/3600 + 8 + k/60)%24
-                    soil_state = dict(a,climate=dict(c,t=temperature_at(c,hour-(k-c['k'])/60,hour)))
+                    hour = hour_at(self.epoch, k, self.clock_from)
+                    soil_state = dict(a,climate=dict(c,t=self.temperature(k, hour)))
                 a['moisture'] = max(12, min(98, a['moisture'] + soil_delta(soil_state)))
                 if k % 10 == 0:
                     before = a['builds'].copy()
@@ -441,7 +515,7 @@ class World:
                                         f" {p['stockBefore']}% 回升到 {p['stockAfter']}%"])
             # A calendar date is four ticks. Keep its opening sample even on a
             # quiet day, independently of the five-tick wildlife/event cadence.
-            keep = k % 4 == 0 or k % 5 == 0 or peak or (resumed and k == first)
+            keep = self.calendar_clock(k) or k % 4 == 0 or k % 5 == 0 or peak or (resumed and k == first)
             if keep or k == end:
                 self.last = [moment(k),cpu,mem,load,disk,link,a['trees'],a['gulls'],a['weather'],tide,
                              a['bloom'],round(a['moisture']),a['seeds']]
@@ -456,16 +530,18 @@ class World:
         if not frames or self.last is not frames[-1]:
             frames.append(self.last)
         events = self.events.copy()
-        stories = [e for e in episodes if e['at'] <= self.tick and e['until'] > self.day * DAY]
+        stories = [e for e in episodes if e['at'] <= self.tick and e['until'] > self.volume_start]
         for e in stories:
-            if e['at'] >= self.day * DAY:
+            if e['at'] >= self.volume_start:
                 events.append([moment(e['at']), e['title']])
         events.sort(key=lambda pair: pair[0])
         habitat = dict(seed=self.life['seed'],builds=self.life['builds'].copy())
         if self.build_history:
             habitat.update(builds=self.original_builds, history=self.build_history.copy())
         self.bulletin()
-        return dict(start=round(self.epoch,3), last=round(self.epoch + max(self.last_sec, self.tick * STEP),3),
+        return dict(start=round(self.epoch,3), last=round(self.epoch + max(self.last_sec, elapsed_at(self.tick, self.clock_from)),3),
+                    **(dict(clockFrom=self.clock_from, tidePhase=self.tide_phase.copy())
+                       if self.calendar_clock(self.tick) else {}),
                     day=self.day, speed=SPEED, dailyFrames=True, frames=frames, events=events, episodes=stories,
                     climate=self.climate.copy(), animals=self.animals.copy(), shows=self.shows.copy(),
                     **({'vessels': self.vessels.copy()} if self.tick >= self.life.get('vesselsFrom', math.inf) else {}),

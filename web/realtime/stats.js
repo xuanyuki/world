@@ -101,7 +101,7 @@ function renderOutlook(minute){
   const endpoint=k=>{
     const [year,month,day]=islandDateParts(k);
     // Forecast ticks already count island minutes, independent of playback speed.
-    const time=hhmmss(islandMoment(k,data.start).clock).slice(0,5);
+    const time=clockLabel(k).slice(0,5);
     return {year,label:`${String(month).padStart(2,"0")}月${String(day).padStart(2,"0")}日 ${time}`};
   };
   const begin=endpoint(p.fromTick), end=endpoint(p.until);

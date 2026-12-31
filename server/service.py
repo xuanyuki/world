@@ -9,7 +9,8 @@ import time
 
 from archives import Archives
 from dashboard import Dashboard
-from island_v3 import SPEED, STEP
+from island_v3 import SPEED
+from sim_clock import elapsed_at
 from metrics import Sampler
 from runtime import Runtime
 
@@ -45,8 +46,8 @@ def run(root, bind, port, public_port, stop):
             try:
                 while not stop.is_set():
                     tick = round(http.state["frames"][-1][0] * SPEED)
-                    due = world.start + (tick + 1) * STEP
-                    if stop.wait(max(0.05, min(STEP, due - time.time()))):
+                    due = world.start + elapsed_at(tick + 1, world.clock_from)
+                    if stop.wait(max(0.05, min(15, due - time.time()))):
                         break
                     if not listener.is_alive() or not pulses.is_alive():
                         raise RuntimeError("观测线程意外退出")

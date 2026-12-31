@@ -7,7 +7,8 @@ import secrets
 import sqlite3
 import time
 
-from island_v3 import DAY, SPEED, STEP, World, initial_life
+from island_v3 import DAY, World, initial_life
+from sim_clock import MINUTES_PER_VOLUME, minute_at, tick_at, volume_at
 from metrics import minute
 
 
@@ -48,39 +49,46 @@ class Runtime:
                 epoch_ms = round((time.time() if now is None else now) * 1000)
                 db.execute("INSERT INTO progress VALUES (1, ?, -1)", (epoch_ms,))
                 db.execute("INSERT INTO seeds VALUES (0, ?)", (_json(initial_life()),))
-            if version in (0, 1, 2):
-                # Never replay previously committed decisions under new rules.
-                # A seal may already be durable while its rollover transaction
-                # is still pending. In that case protect the entire sealed day.
+            if version in (0, 1, 2, 3):
+                # All pre-v4 databases used six ticks per real minute. Protect a
+                # seal already written before an interrupted rollover commit.
                 tick, = db.execute("SELECT tick FROM progress WHERE id=1").fetchone()
-                activate_at = (tick // 4 + 1) * 4
                 day = max(0, tick // DAY)
                 if (self._daily / f"{day:06d}.json.gz").exists():
-                    activate_at = (day + 1) * DAY
-                if version < 2:
-                    db.execute("ALTER TABLE progress ADD COLUMN crew_from INTEGER NOT NULL DEFAULT 0")
-                    db.execute("UPDATE progress SET crew_from=? WHERE id=1", (activate_at,))
-                db.execute("ALTER TABLE progress ADD COLUMN catch_from INTEGER NOT NULL DEFAULT 0")
-                db.execute("UPDATE progress SET catch_from=? WHERE id=1", (activate_at,))
-                db.execute("PRAGMA user_version = 3")
-            elif version != 3:
+                    tick = (day + 1) * DAY - 1
+                if version < 3:
+                    activate_at = (tick // 4 + 1) * 4
+                    if version < 2:
+                        db.execute("ALTER TABLE progress ADD COLUMN crew_from INTEGER NOT NULL DEFAULT 0")
+                        db.execute("UPDATE progress SET crew_from=? WHERE id=1", (activate_at,))
+                    db.execute("ALTER TABLE progress ADD COLUMN catch_from INTEGER NOT NULL DEFAULT 0")
+                    db.execute("UPDATE progress SET catch_from=? WHERE id=1", (activate_at,))
+                # Persist one future midnight aligned to both rates. A new world
+                # starts at tick -1, so it adopts the minute-long date at tick 0.
+                clock_from = (tick // 12 + 1) * 12
+                db.execute("ALTER TABLE progress ADD COLUMN clock_from INTEGER NOT NULL DEFAULT 0")
+                db.execute("UPDATE progress SET clock_from=? WHERE id=1", (clock_from,))
+                db.execute("PRAGMA user_version = 4")
+            elif version != 4:
                 raise ValueError("无法读取此版本的世界数据库")
-            self._epoch_ms, self.crew_from, self.catch_from = db.execute(
-                "SELECT epoch_ms, crew_from, catch_from FROM progress WHERE id=1"
+            self._epoch_ms, self.crew_from, self.catch_from, self.clock_from = db.execute(
+                "SELECT epoch_ms, crew_from, catch_from, clock_from FROM progress WHERE id=1"
             ).fetchone()
+            if type(self.clock_from) is not int or self.clock_from < 0 or self.clock_from % 12:
+                raise ValueError("存档时钟切换刻无效")
             self.start = self._epoch_ms / 1000
 
     def _restore(self):
         # A seed includes the preceding volume's final ecology, resident memory
         # and town balances. Replay at most 1,440 observations on a restart.
         tick, = self._db.execute("SELECT tick FROM progress WHERE id=1").fetchone()
-        day = max(0, tick // DAY)
+        day = max(0, volume_at(tick, self.clock_from))
         seed, = self._db.execute("SELECT payload FROM seeds WHERE day=?", (day,)).fetchone()
-        world = World(self.start, day, json.loads(seed),
+        world = World(self.start, day, json.loads(seed), clock_from=self.clock_from,
                       crew_from=self.crew_from, catch_from=self.catch_from)
         rows = self._db.execute(
             "SELECT payload FROM samples WHERE minute BETWEEN ? AND ? ORDER BY minute",
-            (day * DAY // SPEED, tick // SPEED),
+            (day * MINUTES_PER_VOLUME, minute_at(tick, self.clock_from)),
         )
         minutes = []
         for payload, in rows:
@@ -124,18 +132,18 @@ class Runtime:
     def _advance(self, target, row):
         world = self._world
         if world.current is not None:
-            # Each sampled minute supplies six ten-second ticks. Finish that
-            # sample, leaving unsampled whole minutes empty across downtime.
+            # Finish only the previously sampled minute. Unsampled whole
+            # minutes stay empty across downtime at either clock rate.
             world.advance(world.current, target, publish=True)
         if row is None:
             return
-        day = target // DAY
+        day = volume_at(target, self.clock_from)
         if day != world.day:
             if world.rows:
                 self._seal()
             seed = dict(world.life, entropy=secrets.randbits(64))
             self._db.execute("INSERT INTO seeds VALUES (?, ?)", (day, _json(seed)))
-            self._world = world = World(self.start, day, seed,
+            self._world = world = World(self.start, day, seed, clock_from=self.clock_from,
                                         crew_from=self.crew_from, catch_from=self.catch_from)
             self._minutes = []
         self._db.execute("INSERT INTO samples VALUES (?, ?)", (row["minute"], _json(row)))
@@ -145,15 +153,16 @@ class Runtime:
     def step(self, now: float, sampler) -> dict:
         """Advance to the wall clock, sampling once per observed UTC minute offset."""
         elapsed_ms = round(now * 1000) - self._epoch_ms
-        target = elapsed_ms // (STEP * 1000)
+        target = tick_at(elapsed_ms / 1000, self.clock_from)
         if self._world is None:
             self._restore()
         previous = self._world.tick
         if target > previous:
             row = None
-            if target // SPEED > previous // SPEED:
+            current_minute = minute_at(target, self.clock_from)
+            if current_minute > minute_at(previous, self.clock_from):
                 row = sampler.sample(now)
-                row.update(minute=target // SPEED, elapsed_s=elapsed_ms / 1000)
+                row.update(minute=current_minute, elapsed_s=elapsed_ms / 1000)
             try:
                 with self._db as db:
                     changed = db.execute("UPDATE progress SET tick=? WHERE id=1 AND tick=?",

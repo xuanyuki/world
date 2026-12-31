@@ -128,7 +128,7 @@ function placeForNote(content="") {
 }
 const fields = ['place','category','year','month','day','q'];
 const list = $('list'), size = 20;
-let epoch, archives = new Set();
+let epoch, clockFrom, archives = new Set();
 const categories = ['天象','气象灾害','动物','植物','航行','人物','节庆节气','建设','小镇','生态','其他'];
 const watchKey='tide-island-watch-v1', defaults=['天象','气象灾害','小镇'];
 let watched=defaults, previous=defaults, folded=false, supportsWatch=true, latestKey;
@@ -158,7 +158,7 @@ function remember(){
   try {localStorage.setItem(watchKey,JSON.stringify({categories:watched,previous,folded}));} catch {}
 }
 function showLatest(event,scope){
-  const key=JSON.stringify([event,scope]);
+  const key=JSON.stringify([event,scope,clockFrom]);
   if(key===latestKey) return;
   latestKey=key;
   $('fold').textContent=scope;
@@ -201,7 +201,11 @@ function calendar(minute) {
   return `岛历 ${Math.floor(d/360)+1} 年 ${pad(Math.floor(d/30)%12+1)} 月 ${pad(d%30+1)} 日`;
 }
 function beijing(minute) {
-  return new Date(epoch+Math.round(minute*60)*1000+28800000).toISOString().slice(0,19).replace('T',' ');
+  // Event minutes encode six ticks even after the clock changes.
+  const k=Math.round(minute*6);
+  const elapsed=Number.isFinite(clockFrom) && k>=clockFrom
+    ? clockFrom*10+(k-clockFrom)*15 : k*10;
+  return new Date(epoch+elapsed*1000+28800000).toISOString().slice(0,19).replace('T',' ');
 }
 function replay(day,minute,place,note) {
   const target=archives.has(day)?'/day/'+day:'/';
@@ -358,6 +362,7 @@ async function load(search,n,nav={},mode='push'){
     if(!Number.isFinite(result.start) || !Array.isArray(result.days)) throw Error();
     if(epoch!=null && result.start*1000!==epoch) return location.reload();
     epoch=result.start*1000;
+    clockFrom=result.clockFrom;
     archives=new Set(result.days);
     retry=null;status.className='push muted';
     years(result.years);
@@ -369,7 +374,7 @@ async function load(search,n,nav={},mode='push'){
     }
     if(poll && data){
       const diff=result.total-data.total;
-      const changed=page===1 && JSON.stringify(result.events)!==JSON.stringify(data.events);
+      const changed=page===1 && (clockFrom!==data.clockFrom || JSON.stringify(result.events)!==JSON.stringify(data.events));
       if(page>1 || reading()){
         $('fresh').hidden=diff<=0&&!changed;
         $('fresh').textContent=diff>0?`查看 ${diff} 条新记录`:'查看更新';

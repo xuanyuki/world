@@ -1,4 +1,4 @@
-"""One sky draw per observed island date. Only an observed maximum is logged."""
+"""One sky draw per observed island date. Only observed displays are published."""
 
 if __package__:
     from .nature import _ECLIPSES, _SYNODIC_TICKS, moon_anchor, moon_phase
@@ -105,7 +105,19 @@ def _draw(a, rng, k, hour, old, state):
             return
 
 
-def advance_daily_sky(a, rng, k, hour, old):
+def _sky_hour(a, rng, k, old):
+    """Choose one eligible viewing window for this date, including daytime."""
+    alignment = _alignment(a, k) if a['weather'] in (0, 1) else None
+    if alignment == 'solar':
+        return 12
+    if alignment == 'lunar':
+        return rng.choice((3, 21))
+    if a['weather'] == 15 or (old and old.get('k') == k - _DAY and _liquid(old)):
+        return rng.choice((8, 16))
+    return rng.choice((3, 9, 15, 21))
+
+
+def advance_daily_sky(a, rng, k, hour, old, *, calendar=False):
     """Call just after the day's weather draw. Return new records and no early notes."""
     cut = a.get("calendarFrom")
     if k % _DAY or cut is None or k < cut or a.get("climate", {}).get("k") != k:
@@ -115,34 +127,63 @@ def advance_daily_sky(a, rng, k, hour, old):
         return [], []
     state["tick"] = k
     state.pop("active", None)
+    state.pop("pending", None)
     if any(e["at"] <= k < e["until"] for e in _legacy(a)):
         return [], []
+    if calendar:
+        hour = _sky_hour(a, rng, k, old)
     event = _draw(a, rng, k, hour % 24, old, state)
     if not event:
         return [], []
-    event.update(at=k, until=k + _DAY, seed=rng.getrandbits(32))
+    at, until = k, k + _DAY
+    if calendar:
+        if 6 <= hour < 18:
+            at, until = k + 1, k + 3
+        else:
+            at = k if hour < 6 else k + 3
+            until = at + 1
+    event.update(at=at, until=until, seed=rng.getrandbits(32))
     if event["kind"] not in _ECLIPSES:
         event.update(optics=True, strength=round(rng.uniform(.72, 1), 3))
+    if at > k:
+        state.update(pending=event, weather=a["weather"])
+        return [], []
     state.setdefault("seen", {})[event["kind"]] = k
     state.update(active=event, weather=a["weather"])
     return [event], []
 
 
+def observed_sky(a, k):
+    """Publish a later start only when its tick and its weather were observed."""
+    state = a.get("daily_sky", {})
+    event = state.get("pending")
+    if not event or k < event["at"]:
+        return
+    del state["pending"]
+    if (k == event["at"] and a["weather"] == state["weather"]
+            and state["tick"] == a["climate"]["k"] == k - k % _DAY):
+        state.setdefault("seen", {})[event["kind"]] = state["tick"]
+        state["active"] = event
+        return event
+
+
 def daily_sky_notes(a, k):
-    """Observe a peak exactly once at this tick. Never fill a missing sample."""
+    """Log an observed maximum or a single-tick sighting. Never fill a gap."""
     state = a.setdefault("daily_sky", {})
     if k <= state.get("noted", -1):
         return []
     active = state.get("active")
     if active and (k >= active["until"] or a["weather"] != state["weather"]
-                   or a["climate"]["k"] != active["at"]):
+                   or a["climate"]["k"] != active["at"] - active["at"] % _DAY):
         del state["active"]
         active = None
     for e in ([active] if active else _legacy(a)):
-        if 2 * k != e["at"] + e["until"]:
+        short = e["until"] == e["at"] + 1
+        observed = 2 * e["at"] if short else e["at"] + e["until"]
+        if 2 * k != observed:
             continue
         suffix = ""
-        if not e.get("optics"):
+        if not short and not e.get("optics"):
             if a["weather"] not in (0, 1):
                 continue
             suffix = _LEGACY_SUFFIX.get(e["kind"], " · 食甚")

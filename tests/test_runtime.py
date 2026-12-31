@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from archives import Archives
 from island_v3 import DAY, SPEED, STEP, World, initial_life
 from metrics import COLUMNS
 from restore import restore
@@ -49,8 +50,9 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual((first["crewFrom"], first["catchFrom"]), (0, 0))
         self.assertIsNone(first["avg"])
         self.assertIsNone(first["maxMem"])
-        self.assertIs(first, self.run_until(9.9))
-        self.assertEqual(self.run_until(10)["last"], START + 10)
+        self.assertEqual(first["clockFrom"], 0)
+        self.assertIs(first, self.run_until(14.999))
+        self.assertEqual(self.run_until(15)["last"], START + 15)
         current = self.run_until(61)
         self.assertEqual(current["avg"], 0)
         self.assertEqual(current["samples"], 2)
@@ -61,7 +63,8 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(current, self.run_until(61))
         self.assertEqual(current, self.run_until(50))
         self.assertEqual(self.sampler.samples, [START, START + 61])
-        self.assertEqual(self.run_until(70)["last"], START + 70)
+        self.assertEqual(current, self.run_until(74.999))
+        self.assertEqual(self.run_until(75)["last"], START + 75)
 
     def test_gap_does_not_invent_minute_samples_or_island_dates(self):
         self.run_until(0)
@@ -69,10 +72,14 @@ class RuntimeTest(unittest.TestCase):
         self.open_world()
         resumed = self.run_until(3 * 60 + 22)
         self.assertEqual([r[0] for r in resumed["minutes"]], [START, START + 202])
-        self.assertIn([3, "采样间隔 3 分钟"], resumed["events"])
-        self.assertIn(3, [r[0] for r in resumed["frames"]])
-        self.assertEqual([r[0] for r in resumed["harbor"]], [0, 4, 20])
-        self.assertFalse(any(1 <= r[0] < 3 for r in resumed["frames"]))
+        self.assertIn([12 / SPEED, "采样间隔 3 分钟"], resumed["events"])
+        self.assertIn(12 / SPEED, [r[0] for r in resumed["frames"]])
+        self.assertEqual([r[0] for r in resumed["harbor"]], [0, 12])
+        self.assertFalse(any(4 <= round(r[0] * SPEED) < 12 for r in resumed["frames"]))
+        archives = Archives(self.directory)
+        health = archives.health(archives.publish(resumed))
+        self.assertEqual((health["minutes"], health["missingMinutes"]), (2, 2))
+        self.assertEqual((health["islandDays"], health["missingDays"]), (2, 2))
 
     def test_stopped_backup_restores_once_into_empty_volume(self):
         before = self.run_until(0)
@@ -98,11 +105,11 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(closed["status"], "completed")
         self.assertEqual(closed["samples"], 2)
         self.assertEqual(closed["frames"][0], old["frames"][0])
-        self.assertEqual(closed["frames"][-1][0], (DAY - 1) / SPEED)
+        self.assertEqual(closed["frames"][-1][0], (5760 - 1) / SPEED)
         self.assertEqual(new["habitat"]["seed"], closed["habitat"]["seed"])
         self.assertEqual(new["day"], 1)
         self.assertEqual(new["samples"], 1)
-        self.assertEqual(new["frames"][0][0], 1440)
+        self.assertEqual(new["frames"][0][0], 5760 / SPEED)
         self.runtime.close()
         self.open_world()
         self.assertEqual(new, self.run_until(86400))
@@ -132,16 +139,23 @@ class RuntimeTest(unittest.TestCase):
     def start_legacy_volume(self, version):
         # Recreate the saved schema and suppress rules absent in that release.
         with self.runtime._db as db:
-            db.execute("ALTER TABLE progress DROP COLUMN catch_from")
-            self.runtime._world.catch_from = DAY
+            db.execute("ALTER TABLE progress DROP COLUMN clock_from")
+            self.runtime.clock_from = None
+            if version < 3:
+                db.execute("ALTER TABLE progress DROP COLUMN catch_from")
+                self.runtime.catch_from = DAY
             if version == 1:
                 db.execute("ALTER TABLE progress DROP COLUMN crew_from")
                 db.execute("PRAGMA user_version = 1")
-                self.runtime._world.crew_from = DAY
-            else:
+                self.runtime.crew_from = DAY
+            elif version == 2:
                 db.execute("UPDATE progress SET crew_from=4 WHERE id=1")
                 db.execute("PRAGMA user_version = 2")
-                self.runtime._world.crew_from = 4
+                self.runtime.crew_from = 4
+            else:
+                self.assertEqual(version, 3)
+                db.execute("PRAGMA user_version = 3")
+        self.runtime._restore()
         self.run_until(0)
 
     def test_v1_open_volume_activates_both_rules_on_next_island_date(self):
@@ -161,7 +175,7 @@ class RuntimeTest(unittest.TestCase):
         later = self.run_until(12 * STEP)
         self.runtime.close()
         self.open_world()
-        self.assertEqual(self.runtime._db.execute("PRAGMA user_version").fetchone(), (3,))
+        self.assertEqual(self.runtime._db.execute("PRAGMA user_version").fetchone(), (4,))
         self.assertEqual(self.run_until(12 * STEP), later)
 
     def test_v2_upgrade_keeps_crew_and_replays_across_catch_boundary(self):
@@ -171,7 +185,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertNotIn("catchFrom", before)
         self.runtime.close()
         self.open_world()
-        self.assertEqual(self.runtime._db.execute("PRAGMA user_version").fetchone(), (3,))
+        self.assertEqual(self.runtime._db.execute("PRAGMA user_version").fetchone(), (4,))
         self.assertEqual((self.runtime.crew_from, self.runtime.catch_from), (4, 8))
         self.assertEqual(self.run_until(6 * STEP), before)
         pending = self.run_until(7 * STEP)
@@ -186,6 +200,82 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.sampler.samples, [START, START + 6 * STEP])
         following = self.run_until(DAY * STEP)
         self.assertEqual((following["crewFrom"], following["catchFrom"]), (4, 8))
+
+    def test_v3_upgrade_is_stable_before_at_and_after_cutover(self):
+        self.start_legacy_volume(3)
+        before = self.run_until(67)
+        self.assertNotIn("clockFrom", before)
+        self.assertEqual([r[0] for r in before["harbor"]], [0, 4])
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(self.runtime.clock_from, 12)
+        self.assertEqual(before, self.run_until(67))
+        old_tip = self.run_until(119.999)
+        self.assertNotIn("clockFrom", old_tip)
+        self.assertEqual(old_tip["last"], START + 110)
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(self.runtime.clock_from, 12)
+        self.assertEqual(old_tip, self.run_until(119.999))
+        current = self.run_until(120)
+        self.assertEqual(current["clockFrom"], 12)
+        self.assertIs(current, self.run_until(134.999))
+        self.assertEqual(self.run_until(135)["last"], START + 135)
+        after = self.run_until(180)
+        self.assertEqual(after["clockFrom"], 12)
+        self.assertEqual([r[0] for r in after["harbor"]], [0, 4, 8, 12, 16])
+        self.assertEqual([r[0] for r in after["minutes"]], [START + s for s in (0, 67, 120, 180)])
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(after, self.run_until(180))
+        self.assertEqual(self.runtime.clock_from, 12)
+        self.assertEqual(self.sampler.samples, [START + s for s in (0, 67, 120, 180)])
+        archives = Archives(self.directory)
+        health = archives.health(archives.publish(after))
+        self.assertEqual((health["minutes"], health["missingMinutes"]), (4, 0))
+        self.assertEqual((health["islandDays"], health["missingDays"]), (5, 0))
+
+    def test_v3_upgrade_with_gap_and_mixed_volume_seal(self):
+        self.start_legacy_volume(3)
+        self.run_until(89)
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(self.runtime.clock_from, 12)
+        after = self.run_until(240)
+        self.assertEqual([r[0] for r in after["harbor"]], [0, 4, 8, 20])
+        self.assertIn([20 / SPEED, "采样间隔 3 分钟"], after["events"])
+        self.run_until(86399)
+        fresh = self.run_until(86400)
+        archive = self.directory / "daily" / "000000.json.gz"
+        sealed = archive.read_bytes()
+        data = json.loads(gzip.decompress(sealed))
+        self.assertEqual(data["clockFrom"], 12)
+        self.assertEqual(data["frames"][-1][0], 5763 / SPEED)
+        self.assertEqual(fresh["frames"][0][0], 5764 / SPEED)
+        self.assertEqual(fresh["day"], 1)
+        self.assertEqual(fresh["clockFrom"], 12)
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(fresh, self.run_until(86400))
+        archives = Archives(self.directory)
+        rolling = archives.publish(fresh)
+        self.assertEqual(rolling["days"], [0])
+        self.assertEqual(rolling["habitat"]["history"][-1][0], 5764)
+        self.assertEqual(rolling["minutes"][0][0], START + 89)
+        self.assertEqual(len(rolling["minutes"]), 4)
+        health = archives.health(rolling)
+        self.assertEqual(health["journal"], health["indexed"])
+        self.assertEqual(health["minutes"] + health["missingMinutes"], 1440)
+        self.assertEqual(health["islandDays"] + health["missingDays"], 1441)
+        self.assertEqual(archives.query({}, rolling)["clockFrom"], 12)
+        self.assertEqual(archive.read_bytes(), sealed)
+
+    def test_invalid_persisted_clock_is_rejected(self):
+        with self.runtime._db as db:
+            db.execute("UPDATE progress SET clock_from=5 WHERE id=1")
+        self.runtime.close()
+        with self.assertRaisesRegex(ValueError, "时钟切换刻"):
+            self.open_world()
 
     def test_v1_published_volume_survives_interrupted_rollover(self):
         self.start_legacy_volume(1)
@@ -218,7 +308,9 @@ class RuntimeTest(unittest.TestCase):
         self.runtime.close()
         self.open_world()
         self.assertEqual((self.runtime.crew_from, self.runtime.catch_from), (crew_from, DAY))
+        self.assertEqual(self.runtime.clock_from, DAY)
         current = self.run_until(DAY * STEP)
+        self.assertEqual(current["clockFrom"], DAY)
         self.assertEqual((current["day"], current["crewFrom"], current["catchFrom"]),
                          (1, crew_from, DAY))
         self.assertEqual(archive.read_bytes(), saved)

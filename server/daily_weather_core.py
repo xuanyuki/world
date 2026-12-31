@@ -24,7 +24,13 @@ def _history(a, k, hour):
     gap = max(1, k // 4 - last // 4)
     if gap >= 90:
         return {}, 1, None
-    temp = climate.temperature_at(prev, hour - (k - start) / 60, hour - (k - last) / 60)
+    clock = a.get('clockFrom')
+    if clock is not None and k >= clock:
+        # Compare matching solar phases. Yesterday's sunset would otherwise
+        # pull every midnight upward, overwhelming the seasonal forcing.
+        temp = climate.temperature_at(prev, (start % 4) * 6, hour) if start >= clock else prev['t']
+    else:
+        temp = climate.temperature_at(prev, hour - (k - start) / 60, hour - (k - last) / 60)
     return prev, gap, temp
 
 
@@ -64,7 +70,11 @@ def advance_daily_weather(a, rng, k, hour):
     prev, gap, last_t = _history(a, k, hour)
     previous = a["weather"] if prev and gap == 1 else None
     hour %= 24
-    sun = math.sin((hour - 6) * math.pi / 12)
+    calendar = a.get('clockFrom') is not None and k >= a['clockFrom']
+    # Sample a representative part of this date for cloud and fog formation.
+    # Keep the published thermometer at the actual start of the observation.
+    sampled_hour = rng.uniform(hour, 24) if calendar else hour
+    sun = math.sin((sampled_hour - 6) * math.pi / 12)
     forcing = climate.solar_delta(hour, 1)
     summer = math.cos(math.tau * (k % 1440 - 540) / 1440)
 
@@ -163,11 +173,11 @@ def advance_daily_weather(a, rng, k, hour):
 
     amp = climate._solar_amplitude(cloud, wind, rh)
     t = surface(amp)
-    end = hour + (3 - k % 4) / 60
+    end = 24 if calendar else hour + (3 - k % 4) / 60
     peak = 12 if hour <= 12 <= end else end
     thaws = t + amp * (climate.solar_delta(peak, 1) - forcing) > 0
     code = climate._weather(rng, t, rh, wind, cloud, wet, rate, previous, bool(storm),
-                            6 <= hour < 18, k // 360 % 4, thaws)
+                            6 <= sampled_hour < 18, k // 360 % 4, thaws)
     if code in (13, 14, 30):
         wind = max(wind, rng.uniform(11, 17))
         if prev:

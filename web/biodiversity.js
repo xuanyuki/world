@@ -500,13 +500,17 @@ function faunaHistoryAllows(kind,at,k,rows,speed,frames){
 function visibleIslandAnimals(animals,k,hour,weather,climate,weatherHistory){
   if(!Array.isArray(animals))return [];
   const rows=Array.isArray(weatherHistory)?weatherHistory:weatherHistory?.climate;
+  const from=weatherHistory?.clockFrom;
+  const calendarClock=Number.isFinite(from) && k>=from;
   return animals.filter(({kind,at,until})=>{
     if(!(at<=k && k<until))return false;
     const windows=faunaHours.get(kind);
     if(!windows)return true;
     if(windows.length && Number.isFinite(hour) && !windows.some(([start,end])=>{
       const h=hour<start?hour+24:hour;
-      return h<end && (h-start)*60+1e-7>=k-at;
+      // A legacy sighting carried into the new clock cannot reappear a day later.
+      const hours=calendarClock ? (k-Math.max(at,from))*6 : (k-at)/60;
+      return h<end && h-start+1e-9>=hours;
     }))return false;
     return faunaWeather(kind,weather,climate??undefined) &&
       faunaHistoryAllows(kind,at,k,rows,1,false) &&
@@ -611,7 +615,8 @@ function paintFauna({layout,animals,day,minute,phase,offset,waterLine,rect,line,
       if(kind==="sparrow"||kind==="dove"){
         const dove=kind==="dove", inward=seed&1?1:-1;
         const home=(inward>0?221:434)+inward*(n>1?48*i-24:(z>>>12)%39-19);
-        const age=(minute-at)*10, land=1.12+.21*(n-1-i), leave=(until-at)*8.1+.19*i;
+        const elapsed=k=>typeof clockElapsed==="function" ? clockElapsed(k)-clockElapsed(at) : (k-at)*10;
+        const age=elapsed(minute), land=1.12+.21*(n-1-i), leave=elapsed(until)*.81+.19*i;
         // Rebuild only this visit's stops. Seeking and pausing use the same
         // poses as live playback, independent of the global animation phase.
         let mark=z, start=land, from=-9, to=0, stop=0;

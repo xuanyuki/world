@@ -18,10 +18,10 @@ _VISIBILITY = {
 }
 
 
-def advance_passage(a, rng, k, hour, tide):
+def advance_passage(a, rng, k, hour, tide, *, calendar=False):
     """Return only a new crossing. Retain the last one in life across saves."""
     last = a.get("passage")
-    # Leave 100 real seconds clear after the exclusive end, even across days.
+    # Leave ten ticks clear after the exclusive end, even across days.
     if last and k < last["until"] + 10:
         return None
 
@@ -49,12 +49,19 @@ def advance_passage(a, rng, k, hour, tide):
         "speedboat": (30 if day else 6) if calm else 0,
         "sail": 5 if calm and day and wind >= 1.6 and tide >= 35 else 0,
     }
+    if calendar and not day:
+        weights['sail'] = weights['speedboat'] = weights['yacht'] = 0
+        if hour < 5 or hour >= 20:
+            weights['fishing'] = 0
     if last and k - last["at"] < 60:
         weights[last["kind"]] *= .25
     kind = rng.choices(tuple(weights), weights=weights.values())[0]
     low, high, title = _VESSELS[kind]
     seconds = rng.randint(low, high)
-    record = dict(kind=kind, at=k, until=k + (seconds + 9) // 10,
+    ticks = (seconds + 9) // 10
+    if calendar:
+        seconds *= 1.5
+    record = dict(kind=kind, at=k, until=k + ticks,
                   seed=rng.randrange(1, 2**32), title=title, seconds=seconds)
     a["passage"] = record
     return record

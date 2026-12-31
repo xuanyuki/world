@@ -16,7 +16,37 @@ function precipitationGrade(weather, rate) {
   const bands = [4,18,19,20,21,32,33,34].includes(weather) ? snowBands : rainBands;
   return skyNames[bands.findLast(([min]) => rate >= min)[1]];
 }
-const seconds = m => Math.round(m * 60);
+// speed is the encoding scale for frames/events. Preserve their identifiers
+// across a clock migration. Archive volumes still cover 24 wall-clock hours.
+function clockIsNew(k,packet=data){
+  return Number.isFinite(packet.clockFrom) && k>=packet.clockFrom;
+}
+function clockTickSeconds(k,packet=data){
+  return clockIsNew(k,packet)?15:60/(packet.speed||6);
+}
+function clockElapsed(k,packet=data){
+  const from=packet.clockFrom,legacy=60/(packet.speed||6);
+  return clockIsNew(k,packet)?from*legacy+(k-from)*15:k*legacy;
+}
+function clockTickAt(elapsed,packet=data){
+  const from=packet.clockFrom,legacy=60/(packet.speed||6);
+  return Number.isFinite(from) && elapsed>=from*legacy ? from+(elapsed-from*legacy)/15 : elapsed/legacy;
+}
+function clockHour(k,packet=data){
+  return clockIsNew(k,packet)?(k%4)*6:(packet.start/3600+8+k/60)%24;
+}
+function clockTide(k,fallback,packet=data){
+  if(!clockIsNew(k,packet) || !packet.tidePhase)return fallback;
+  const [a,b]=packet.tidePhase,arc=(k-packet.clockFrom)*Math.PI;
+  // The two semidiurnal components slip by two cycles per lunar month.
+  return 50+39*Math.sin(a+arc*(1-4/islandSynodicTicks))+7*Math.sin(b+arc);
+}
+function clockVolumeAt(k,packet=data){return Math.floor(clockElapsed(k,packet)/86400)}
+function clockVolumeTick(volume,packet=data){return clockTickAt(volume*86400,packet)}
+function clockLabel(k){
+  return clockIsNew(k)?span(Math.floor((k%4)*21600)):hhmmss(Math.floor(data.start)+Math.floor(k*60));
+}
+const seconds = m => Math.round(clockElapsed(m*(data.speed||6)));
 const stamp = m => zoneStamp(data.start + seconds(m));
 const labelAt = m => stamp(m).slice(5).replace("-","/");
 const fileStamp = m => stamp(m).replace(/\D/g,"");
@@ -41,7 +71,10 @@ if(typeof window!=="undefined")window.addEventListener?.("storage",event=>{
     document.documentElement.dataset.mode=event.newValue;
 });
 function currentFrame() {
-  return data.frames[index];
+  const f=data.frames[index];
+  if(!islandView || islandView.minute!==frameTick(index) || islandView.weather==null || islandView.weather===f[8])return f;
+  const view=f.slice();view[8]=islandView.weather;
+  return view;
 }
 function climateAt(minute) {
   const rows = data.climate;
@@ -49,7 +82,7 @@ function climateAt(minute) {
   if (!row) return null;
   const [k,startTemp,rh,wind,pressure,rate,gust,hail,flake,base,ds=0,ice0=0,di=0,amp=0] = row;
   const solar=at=>{
-    const h=(data.start/3600+8+at/60)%24;
+    const h=clockHour(at);
     const s=Math.max(0,Math.sin((h-6)*Math.PI/12));
     const heat=h>=6 && h<12 ? 2*s*s-1 : Math.cos(Math.PI*((h+12)%24)/18);
     return amp*(s*s-.25+.5*heat);
@@ -87,7 +120,7 @@ function habitatAt(minute) {
   const builds = Object.fromEntries(Object.entries(snapshot).filter(([,at]) => at <= minute));
   return {seed:habitat.seed, builds};
 }
-// Events use elapsed minutes. Compare rounded ticks, including every tie.
+// Events use encoded tick IDs. Compare rounded ticks, including every tie.
 function islandRemovalEvent(at, matches) {
   const {events, speed} = data;
   let lo = 0, hi = events.length;
@@ -192,7 +225,7 @@ function prepForecast(b){
 // A past outing keeps its original forecast. Verify it only against that
 // date's own observations, never the current bulletin or a nearby day.
 function hasDateEnd(k){
-  if(k%6!==4 || !data.minutes?.length)return true;
+  if(clockIsNew(k) || k%6!==4 || !data.minutes?.length)return true;
   const minute=(k+2)/6;
   const pos=islandRecordIndex(data.minutes,data.start+60*(minute+1)-.005);
   return pos>=0 && data.minutes[pos][0]>=data.start+60*minute-.005;
@@ -231,7 +264,7 @@ function prepObservation(b){
   if(data.prepResults){
     const result=precautionOutcome(k);
     if(result && prepJobs[result[1]]?.risk===b.risk)return "次日"+outcomeSummary(result);
-    if(lastTick(data)<k+3)return data.status==="completed" && k>=8640*(data.day+1)
+    if(lastTick(data)<k+3)return data.status==="completed" && k>=clockVolumeTick(data.day+1)
       ?"结果记录在下一卷":"待次日观测";
     return "次日观测不完整，未结算";
   }
@@ -363,9 +396,9 @@ function hasRelatedDate(k){
     if(firstTick(packet)<=k)return false;
   }
   if(!onlineDates())return false;
-  const [low,high]=dateBounds(),volume=Math.floor(k/8640);
+  const [low,high]=dateBounds(),volume=clockVolumeAt(k,home);
   return day>=low && day<=high && (home.days?.includes(volume) ||
-    volume===Math.floor((home.observedThrough??lastTick(home))/8640) && volume!==home.day);
+    volume===clockVolumeAt(home.observedThrough??lastTick(home),home) && volume!==home.day);
 }
 function relatedDay(button,k,id,label){
   const el=byId(button);
@@ -400,9 +433,11 @@ function residentOpening(k){
   if(!row || row[0]!==k)return;
   const i=islandRecordIndex(data.frames,k/data.speed);
   if(i<0 || frameTick(i)!==k)return;
-  const frame=data.frames[i],climate=climateAt(k);
+  const frame=data.frames[i],climate=climateAt(clockIsNew(k)?k+2:k);
   if(!climate || climate.k!==k)return;
-  const hour=(data.start/3600+8+k/60)%24, weather=frame[8],tide=frame[9];
+  // Opening is midnight on the calendar clock. Use daytime conditions for
+  // local activity planning. The actual ledger remains the source of duties.
+  const hour=clockIsNew(k)?12:clockHour(k), weather=frame[8],tide=clockIsNew(k)?clockTide(k+2,frame[9]):frame[9];
   const seed=data.habitat.seed, festival=islandAlmanac(k,seed,data.calendar).festival;
   const fair=hour>=6 && hour<=18-4/60 && [0,1,5,6].includes(weather) &&
     climate.wind<7 && climate.gust<9 && climate.rate===0 && !climate.hail;
@@ -466,10 +501,15 @@ function dailyResidentLife(minute,people,services,trip){
     other.task="tea";
   }
   const harbor=open && typeof observedHarbor==="function"?observedHarbor(k):null;
-  const town=harbor && planEastLife({...open,row:harbor,services,trip});
-  const quiet=rooms[0]?.task===rooms[1]?.task && rooms[0]?"两人"+cabinLabels[rooms[0].task]:
+  const hour=clockIsNew(k)?clockHour(minute):open?.hour;
+  const asleep=clockIsNew(k) && (hour<6 || hour>=18);
+  const town=harbor && planEastLife({...open,hour,row:harbor,services,trip:asleep?null:trip});
+  if(asleep && town){town.actors=[];town.summary="闭户休息"}
+  return {k,rooms,outings,chat,town,quiet:roomSummary(rooms),cook,routine};
+}
+function roomSummary(rooms){
+  return rooms[0] && rooms[0].task===rooms[1]?.task?"两人"+cabinLabels[rooms[0].task]:
     rooms.map((p,id)=>p?tripRoles[id]+cabinLabels[p.task]:"").filter(Boolean).join("、");
-  return {k,rooms,outings,chat,town,quiet,cook,routine};
 }
 function previousActivity(minute){
   const start=minute-minute%4;
@@ -504,10 +544,12 @@ function islandState(f, includeRemovals = true, tick) {
   const {minute} = moment, habitat = habitatAt(minute), climate = climateAt(minute);
   const removed = includeRemovals ? recentRemovals(minute, habitat) : [];
   const active = event => event.at <= minute && minute < event.until;
-  const hour = (data.start/3600+8+minute/60)%24;
-  const animals = visibleIslandAnimals(data.animals,minute,hour,f[8],climate,data);
+  const hour = clockHour(minute), calendarClock=clockIsNew(minute);
+  const daytime=hour>=6 && hour<18;
+  const weather=calendarClock && !daytime && f[8]===15 ? 2 : f[8];
+  const animals = visibleIslandAnimals(data.animals,minute,hour,weather,climate,data);
   const vessels = data.vessels?.filter(active) ?? [];
-  const show = visibleSkyEvent(data.shows?.find(active),f[8],minute);
+  const show = visibleSkyEvent(data.shows?.find(active),weather,minute);
   const calendar=data.calendar;
   const {festival,lunar,term}=islandAlmanac(minute,habitat?.seed,calendar,show);
   const species = new Map();
@@ -516,13 +558,27 @@ function islandState(f, includeRemovals = true, tick) {
   }
   const flora = [...species].map(([name,n]) => `${name} ${n}`).join("、");
   const fauna = [`海鸥 ${f[7]}`, ...animals.map(a => `${animalNames[a.kind]} ${a.count}`)].join("、");
-  const grade = climate ? precipitationGrade(f[8], climate.rate) : "";
-  const trip=observedTownDay(data.visits,minute),services=observedTownDay(data.services,minute);
-  const recorded=islandActivities(minute,trip);
-  const life=dailyResidentLife(minute,recorded,services,trip);
-  const people=life?.outings??recorded;
+  const grade = climate ? precipitationGrade(weather, climate.rate) : "";
+  const visit=observedTownDay(data.visits,minute),services=observedTownDay(data.services,minute);
+  const recorded=islandActivities(minute,visit);
+  const life=dailyResidentLife(minute,recorded,services,visit);
+  // The ledger covers the whole day, even while everybody is asleep. Only
+  // the current shift is allowed on the paths, on the ferry, or at the pier.
+  const outings=life?.outings??recorded, trip=!calendarClock || daytime ? visit : null;
+  const people=!calendarClock?outings:outings.filter(p=>p.action==="lamp"?hour>=18:daytime);
+  if(life && calendarClock){
+    life.outings=people;
+    if(!daytime){life.cook=null;life.chat=null}
+    for(const [id,kind] of crewRoles.entries()){
+      if(people.some(p=>p.kind===kind) || tripDuty(trip,id))continue;
+      if(daytime && !outings.some(p=>p.kind===kind && p.action==="lamp"))continue;
+      life.rooms[id]={kind,home:Number(!id && habitat.builds.hut!=null),task:daytime?"tea":"sleep",
+        seed:islandHash(habitat.seed,life.k,0x43414230+id)||1};
+    }
+    life.quiet=roomSummary(life.rooms);
+  }
   return {...moment, climate, habitat, removed, animals, vessels, show, festival, lunar, term, calendar, grade, flora, fauna,
-    trip,services,people,life,precaution:preparedYesterday(minute,climate)};
+    weather,tide:f[9],trip,services,people,outings,life,precaution:preparedYesterday(minute,climate)};
 }
 function speciesList(id, value) {
   const node=byId(id), names=value || "无";
@@ -579,6 +635,12 @@ function updatePeopleDecision(minute, visible, life) {
     const person=decision[role],entry=life?.routine?.[id+1];
     const settled=routineSummary(entry,person.energy);
     const outing=life?.outings?.find(p=>p.kind===role);
+    const resting=life?.rooms?.[id];
+    if(clockIsNew(minute) && resting && (minute%4===0 || minute%4===3 || person.action==="lamp")){
+      text(role+"Choice",tripRoles[id]+" · "+cabinLabels[resting.task]);
+      text(role+"Condition",settled || `日初体力 ${person.energy}%`);
+      continue;
+    }
     if(tripDuty(trip,id)){
       text(role+'Choice',trip[3]===id?tripTitle(trip):tripRoles[id]+"到栈桥迎接镇民");
       const duty=trip[3]===id?"当日往返":"留岛接待";
@@ -674,11 +736,24 @@ function cabinStep(room,seconds){
   if(room.task==="shelter" && seconds>1+((room.seed&255)/64)*.3)return "关好窗，在屋里避风";
   return cabinLabels[room.task];
 }
-function residentSeconds(){
+// Do not project through the next observation when a live packet is late.
+function sceneTick(){
+  const k=islandView.minute;
+  if(reel)return reel.tick;
+  if(!moving || !isNow())return k;
+  return Math.max(k,Math.min(k+.999999,clockTickAt(Date.now()/1000-data.start)));
+}
+// The drawing routines have a fixed 40-second departure-to-return path.
+function shiftSeconds(tick){
+  const pos=tick%4;
+  return pos>=3?(pos-3)*40:Math.max(0,pos-1)*20;
+}
+function residentSeconds(tick=sceneTick()){
   const {minute,life,outingSeconds}=islandView;
-  const age=reel?(reel.tick-life.k)*60/data.speed:
+  if(clockIsNew(minute))return shiftSeconds(tick);
+  const age=reel?clockElapsed(reel.tick)-clockElapsed(life.k):
     !moving && outingSeconds!=null?outingSeconds:
-    isNow()?Date.now()/1000-data.start-life.k*60/data.speed:(minute-life.k)*60/data.speed;
+    isNow()?Date.now()/1000-data.start-clockElapsed(life.k):clockElapsed(minute)-clockElapsed(life.k);
   return Math.min(40,Math.max(0,age));
 }
 function residentExchange(tide,seconds){
@@ -692,7 +767,7 @@ function residentExchange(tide,seconds){
     options.hostDoor=[(hill?369:284)+shift,hill?161:163];
     options.residentDock=life.outings.some(p=>p.kind==="fisher" && ["net","fish","moor","prepNet","prepRope"].includes(p.action));
   }
-  const at=reel?.tick??life.k+seconds*data.speed/60;
+  const at=clockIsNew(life.k)?life.k+seconds/10:reel?.tick??life.k+seconds*data.speed/60;
   return {options,state:IslandExchange.locate(trip,at,options)};
 }
 function residentPoses(tide,seconds,exchange,snow,follow){
@@ -744,7 +819,7 @@ function residentPoses(tide,seconds,exchange,snow,follow){
 function syncResidentPanel(){
   if(inView || document.hidden || !islandView?.life || byId("peopleDecisionPanel")?.hidden ||
     typeof activePlace==="undefined" || activePlace!=="main" || (reel && !Number.isFinite(reel.tick)))return;
-  const seconds=residentSeconds(),tide=currentFrame()[9];
+  const tick=sceneTick(),seconds=residentSeconds(tick),tide=clockTide(tick,currentFrame()[9]);
   residentPoses(tide,seconds,residentExchange(tide,seconds),0,false);
 }
 function islandSkyHighlights(packet) {
@@ -787,7 +862,7 @@ function islandSkyHighlights(packet) {
       const k = tick(i), code = frames[i][8];
       if (!Number.isInteger(code) || code < 0 || !visibleSkyEvent(show, code, k)) continue;
       // At onset these effects have zero opacity or coverage. A one-tick star uses mid-flight.
-      if (k === at && (kind === 'halo' || kind === 'rainbow' ||
+      if (k === at && !(clockIsNew(k,packet) && until===at+1) && (kind === 'halo' || kind === 'rainbow' ||
           kind === 'solar' || kind === 'lunar' ||
           (kind === 'shooting' && until - at !== 1))) continue;
       const delta = Math.abs(2 * k - at - until);
@@ -830,6 +905,10 @@ function installSkyReview() {
     menu.value='';draw();
     if(!chosen)return;
     const note=data.events.find(([m,body])=>Math.round(m*data.speed)===chosen.k && body.includes(chosen.title));
+    if(clockIsNew(chosen.k)){
+      const day=dayOf(chosen.k),offset=chosen.k%4;
+      return replayDates(day,day,{cue:chosen.k,note:note?.[1]??chosen.title,place:"main",offset});
+    }
     jumpToMinute(chosen.k/data.speed,{content:note?.[1]??chosen.title},"main");
   };
   return ()=>{
@@ -868,7 +947,7 @@ function updateIslandReadings(f, state) {
   number("direction",c?.direction.name,c?.direction.degree==null?"":`${c.direction.degree}°`);
   const depth=c?.snow;
   number("snow",depth>0 && depth<.001?"<0.001":c?Number(depth.toFixed(3)):null,"cm");
-  number("snowDelta",c ? (c.ds>0?"+":"")+Number((c.ds*60).toFixed(3)) : null,"cm/h");
+  number("snowDelta",c ? (c.ds>0?"+":"")+Number((c.ds*(clockIsNew(minute)?1/6:60)).toFixed(3)) : null,"cm/h");
   number("branchIce",c ? Number((c.ice*100).toFixed(1)) : null,"%");
   number("hail", c?.hail, "mm");
   speciesList("species",flora);
@@ -917,16 +996,16 @@ function impactAt(f, next) {
     if (gale || hail || climate.rate>=10) birds=Math.max(0,prev[7]-f[7]);
   }
   if (!removed.length && !trees && !flowers && !birds) return null;
-  return {at,trees,flowers,birds,stamp:performance.now(),seconds:(minute-at)*60/data.speed};
+  return {at,trees,flowers,birds,stamp:performance.now(),seconds:(clockElapsed(minute)-clockElapsed(at))};
 }
 function animatedImpact() {
   const impact=islandView.impact;
   if (!moving || !impact) return null;
-  if(reel)return {...impact,seconds:Math.max(0,(reel.tick-impact.at)*60/data.speed)};
-  const recorded=(islandView.minute-impact.at)*60/data.speed;
+  if(reel)return {...impact,seconds:Math.max(0,(clockElapsed(reel.tick)-clockElapsed(impact.at)))};
+  const recorded=(clockElapsed(islandView.minute)-clockElapsed(impact.at));
   const now=performance.now();
   const elapsed=(now-impact.stamp)/1000;
-  impact.seconds=Math.min(600/data.speed,Math.max(recorded,impact.seconds+elapsed));
+  impact.seconds=Math.min(clockElapsed(impact.at+10)-clockElapsed(impact.at),Math.max(recorded,impact.seconds+elapsed));
   impact.stamp=now;
   return impact;
 }
@@ -943,7 +1022,7 @@ function prepareIsland(f) {
     releaseResident();
     islandCamera?.focus("main");
   }
-  if (!moving || !isNow() || document.hidden || !islandView || next.minute < islandView.minute
+  if (clockIsNew(next.minute) || !moving || !isNow() || document.hidden || !islandView || next.minute < islandView.minute
       || next.minute - islandView.minute > 5) tideTween = null;
   else if (lastHeight !== f[9]) {
     const now = performance.now();
@@ -956,10 +1035,10 @@ function prepareIsland(f) {
   const outing=next.people[0];
   if(next.life && next.life.k===islandView?.life?.k)next.outingSeconds=islandView.outingSeconds;
   if(outing && islandView?.people?.[0]?.at===outing.at)next.outingSeconds=islandView.outingSeconds;
-  if(outing && isNow()){
+  if(outing && !clockIsNew(next.minute) && isNow()){
     // Keep progress continuous through telemetry refreshes, re-entry and late samples.
     next.outingStart=islandView?.people?.[0]?.at===outing.at && islandView.outingStart!=null
-      ? islandView.outingStart : performance.now()-Math.max(0,Date.now()-1000*(data.start+outing.at*60/data.speed));
+      ? islandView.outingStart : performance.now()-Math.max(0,Date.now()-1000*(data.start+clockElapsed(outing.at)));
   }
   next.pod = next.animals?.find(a=>a.brief && a.kind==="dolphin" && a.at===next.minute);
   const vessel=next.vessels?.[0];
@@ -969,7 +1048,7 @@ function prepareIsland(f) {
     // Seeking explicitly clears islandView, so the same journal row can be replayed.
     if(isNow()){
       next.passageStart=same && islandView.passageStart!=null ? islandView.passageStart
-        : performance.now()-Math.max(0,Date.now()-Math.round(1000*(data.start+vessel.at*60/data.speed)));
+        : performance.now()-Math.max(0,Date.now()-Math.round(1000*(data.start+clockElapsed(vessel.at))));
       if(same)next.passageProgress=islandView.passageProgress;
     }else if(same && islandView.crossing){
       next.crossing=islandView.crossing;
@@ -978,7 +1057,7 @@ function prepareIsland(f) {
   if(!vessel && isNow() && next.minute>=data.harborFrom){
     const recentShip=data.vessels?.findLast(v=>v.at<=next.minute);
     if(recentShip){
-      const age=Date.now()/1000-data.start-recentShip.at*60/data.speed;
+      const age=Date.now()/1000-data.start-clockElapsed(recentShip.at);
       if(age>=recentShip.seconds && age<recentShip.seconds+3){
         next.chartShip=recentShip;
         next.passageStart=performance.now()-age*1000;
@@ -1008,9 +1087,20 @@ function paint(exact = false, step = 0) {
   if (!islandView || (reel && !Number.isFinite(reel.tick)) || (!exact && (document.hidden || !inView))) return;
   const now = performance.now(), lite = smallScreen.matches;
   const {climate:observed,show,animals,habitat,removed} = islandView;
-  const f = currentFrame();
-  const frame = (tideTween && !exact) || (reel && !frozen && index<reel.end) ? f.slice() : f;
-  if (frame !== f) {
+  const f = data.frames[index];
+  const tick=sceneTick(), calendarClock=clockIsNew(tick);
+  const frame = calendarClock || (tideTween && !exact) || (reel && !frozen && index<reel.end) ? f.slice() : f;
+  if(calendarClock){
+    frame[8]=islandView.weather;
+    frame[9]=clockTide(tick,f[9]);
+    islandView.tide=Math.round(frame[9]);
+    const level=`潮位 ${islandView.tide}%`;
+    if(byId("tide").textContent!==level)text("tide",level);
+    if(!reel){
+      const label=`岛上 ${clockLabel(tick)}`;
+      if(byId("islandClock").textContent!==label)text("islandClock",label);
+    }
+  }else if (frame !== f) {
     if(reel){
       const a=frameTick(index),b=frameTick(index+1);
       if(b>a)frame[9]+=(data.frames[index+1][9]-f[9])*Math.max(0,Math.min(1,(reel.tick-a)/(b-a)));
@@ -1020,17 +1110,17 @@ function paint(exact = false, step = 0) {
   if (!exact && !blend && lightTween?.weatherDuration) lightTween = null;
   const progress = blend ? Math.min(1,(now - blend.start) / blend.duration) : 1;
   const ease = progress * progress * (3 - 2 * progress);
-  const lightMinute = reel?.tick ?? (blend ? blend.from + (islandView.minute - blend.from) * ease : islandView.minute);
+  const lightMinute = calendarClock ? tick : reel?.tick ?? (blend ? blend.from + (islandView.minute - blend.from) * ease : islandView.minute);
   const liveMotion = !exact && moving && isNow();
   const elapsed = Math.max(0, now - islandView.frameStart);
   const {people,life}=islandView;
   // A resident's whole departure, visit and return use the same day clock.
   let outingSeconds=20;
-  if(life){
-    islandView.outingSeconds=outingSeconds=residentSeconds();
+  if(life || calendarClock){
+    islandView.outingSeconds=outingSeconds=residentSeconds(tick);
   }else if(people?.length){
     if(reel){
-      outingSeconds=(reel.tick-people[0].at)*60/data.speed;
+      outingSeconds=(clockElapsed(reel.tick)-clockElapsed(people[0].at));
     }else if(!moving && islandView.outingSeconds!=null){
       outingSeconds=islandView.outingSeconds;
     }else if(isNow() && moving && islandView.outingStart!=null){
@@ -1040,18 +1130,21 @@ function paint(exact = false, step = 0) {
     }
     islandView.outingSeconds=outingSeconds;
   }
-  const fraction = liveMotion ? Math.min(1,elapsed*data.speed/60000) : 0;
+  const fraction = calendarClock ? tick-islandView.minute : liveMotion ? Math.min(1,elapsed*data.speed/60000) : 0;
   const {pod}=islandView;
-  const faunaMinute = reel?.tick ?? (!liveMotion && pod ? pod.at + (pod.until - pod.at)*.45 : islandView.minute + fraction);
-  const shootingProgress = reel && show ? reel.tick-show.at : liveMotion ? fraction : .5;
-  const skyMinute = reel?.tick ?? (liveMotion && show && show.at >= data.dailyWeatherFrom
-    ? islandView.minute + fraction : undefined);
+  const faunaMinute = calendarClock ? tick : reel?.tick ?? (!liveMotion && pod ? pod.at + (pod.until - pod.at)*.45 : islandView.minute + fraction);
+  // A one-tick eclipse has zero coverage on its opening edge. Only the
+  // sky uses the midpoint in a still image. All records keep the exact tick.
+  const singleStill=calendarClock && show && show.until===show.at+1 && (frozen || (!reel && (!moving || !isNow())));
+  const skyMinute=singleStill?show.at+.5:calendarClock?tick:reel?.tick??
+    (liveMotion && show && show.at>=data.dailyWeatherFrom?islandView.minute+fraction:lightMinute);
+  const shootingProgress=calendarClock && show?skyMinute-show.at:reel && show?reel.tick-show.at:liveMotion?fraction:.5;
   const ship=islandView.vessels?.[0];
   // At 37% a still panoramic vessel is in open water to either side of the
   // lighthouse, clear of the central shore even for the rear shipping lane.
   let passageProgress=islandView.harbor ? .37 : .18;
-  if(ship && reel){
-    passageProgress=Math.min(1,Math.max(0,(reel.tick-ship.at)*60/data.speed/ship.seconds));
+  if(ship && (reel || calendarClock)){
+    passageProgress=Math.min(1,Math.max(0,(clockElapsed(tick)-clockElapsed(ship.at))/ship.seconds));
     islandView.passageProgress=passageProgress;
   }else if(ship && isNow()){
     const age=Math.max(0,now-islandView.passageStart);
@@ -1080,12 +1173,12 @@ function paint(exact = false, step = 0) {
   }
   const vessels=ship && passageProgress<1 ? islandView.vessels : [];
   const transition=reel && !frozen && reel.offset<.35 && reel.transition;
-  const priorWeather = transition ? transition.weather : blend ? blend.weather : f[8];
+  const priorWeather = transition ? transition.weather : blend ? blend.weather : frame[8];
   // The normal light clock can finish before a new air mass has settled.
   const timedWeather = blend?.weatherDuration && Number.isFinite(data.dailyWeatherFrom)
     && islandView.minute >= data.dailyWeatherFrom;
   const p = transition ? reel.offset/.35 : timedWeather ? Math.min(1,Math.max(0,(now-blend.start)/blend.weatherDuration)) : 1;
-  const weatherBlend = transition || timedWeather ? p*p*(3-2*p) : priorWeather === f[8] ? 1 : ease;
+  const weatherBlend = transition || timedWeather ? p*p*(3-2*p) : priorWeather === frame[8] ? 1 : ease;
   const dayBlend = p < 1;
   const priorClimate=transition ? transition.climate : blend?.climate;
   const climate = dayBlend ? islandPaintClimate(priorClimate, observed, weatherBlend) : observed;
@@ -1100,17 +1193,16 @@ function paint(exact = false, step = 0) {
   const {trip,services}=islandView;
   if(trip){
     // Date positions, including late joins and a paused day, use one absolute clock.
-    const at=(Date.now()/1000-data.start)*data.speed/60;
-    islandView.exchangeTick=reel?.tick??(life?life.k+outingSeconds*data.speed/60:
+    islandView.exchangeTick=calendarClock?trip[0]+outingSeconds/10:reel?.tick??(life?life.k+outingSeconds*data.speed/60:
       !moving && islandView.exchangeTick!=null?islandView.exchangeTick:
-      isNow()?Math.max(trip[0],Math.min(trip[0]+4,at)):islandView.minute);
+      isNow()?Math.max(trip[0],Math.min(trip[0]+4,clockTickAt(Date.now()/1000-data.start))):islandView.minute);
   }
   // During a flight the camera's animation frames already paint the landscape.
   if(step && typeof islandCamera!=="undefined" && islandCamera?.flying)return;
   if(place==="map" && islandView.harbor){
     const vessel=ship||islandView.chartShip;
     const position=ship?passageProgress:1;
-    const extra=!vessel||position<1 ? 0 : reel?Math.max(0,(reel.tick-vessel.at)*60/data.speed-vessel.seconds)
+    const extra=!vessel||position<1 ? 0 : reel?Math.max(0,(clockElapsed(reel.tick)-clockElapsed(vessel.at))-vessel.seconds)
       : isNow()?Math.max(0,(now-islandView.passageStart)/1000-vessel.seconds)
       : islandView.crossing?.mode==="manual"?Math.max(0,islandView.crossing.elapsed/1000-vessel.seconds):4;
     islandChart.draw(scene,{seed:habitat.seed,tide:frame[9],minute:islandView.minute,row:islandView.harbor,panorama:true,
@@ -1121,8 +1213,7 @@ function paint(exact = false, step = 0) {
     const exchange=trip && life?residentExchange(frame[9],outingSeconds):undefined;
     const crewPoses=life && place==="main"?
       residentPoses(frame[9],outingSeconds,exchange,climate?.snow,true):undefined;
-    const riverSeconds=!reel && isNow() && moving?Date.now()/1000-data.start:
-      !moving?islandView.minute*60/data.speed:undefined;
+    const riverSeconds=clockElapsed(tick);
     paintIsland(scene, frame, data.start, visualTime, data.speed, windTime, habitat,
               {place,harbor:islandView.harbor,camera:islandView.harbor && typeof islandCamera!=="undefined" && islandCamera?.view,
                crewPoses,rooms:life?.rooms,townLife:life?.town,lifeSeconds:outingSeconds,riverSeconds,
@@ -1194,7 +1285,7 @@ function syncTimelineClock() {
   // should put the sample's timestamp back over a fresh wall-clock reading.
   const age = pulse != null ? now - pulse * 1000 : Infinity;
   const ticking = !missed && Math.abs(age) <= 7000;
-  const second = reel ? Math.floor(data.start)+Math.floor(reel.tick*60/data.speed)
+  const second = reel ? Math.floor(data.start)+Math.floor(clockElapsed(reel.tick))
     : ticking ? Math.floor(now / 1000) : pulse ?? data.start + seconds(minute);
   if (whenSecond !== second) {
     if(ticking && !inView && !reel)syncResidentPanel();
@@ -1271,7 +1362,7 @@ const onlineDates=()=>typeof location!=="undefined" && /^https?:$/.test(location
   (live || Array.isArray(dateHome().days));
 const dateBounds=()=>{
   const p=dateHome(), volumes=onlineDates()?p.days:null;
-  return [volumes?.length ? Math.min(volumes[0]*2160,dayOf(firstTick(p))) : dayOf(firstTick(p)),
+  return [volumes?.length ? Math.min(dayOf(clockVolumeTick(volumes[0],p)),dayOf(firstTick(p))) : dayOf(firstTick(p)),
     dayOf(p.observedThrough??lastTick(p))];
 };
 const playRates=[.25,.5,1,2,4,8,16,32];
@@ -1285,12 +1376,15 @@ function changeRate(n){
     reel.labelKey=null;
     replayPosition();
   }else if(playing && !data.dailyFrames)setPlaying(true);
-  const speed=byId("replaySpeed");
-  if(speed){
-    speed.value=String(rate);
-    speed.title=`回放倍速 · 每天 ${Number(((frozen?4:240/data.speed)/rate).toFixed(3))} 秒`;
-  }
+  syncRateTitle();
   try{localStorage.setItem("tide.replayRate",String(rate))}catch{}
+}
+function syncRateTitle(){
+  const speed=byId("replaySpeed");
+  if(!speed)return;
+  const unit=frozen?1:clockTickSeconds(reel?reel.day*4:data.frames[index]?frameTick(index):0);
+  speed.value=String(rate);
+  speed.title=`回放倍速 · 每天 ${Number((4*unit/rate).toFixed(3))} 秒`;
 }
 function installIslandDayNav(){
   const nav=byId("dayNav");
@@ -1344,11 +1438,12 @@ function installIslandDayNav(){
     let multiple=false,resume=false;
     function check(){
       const a=read(from),b=multiple?read(to):a,n=b-a+1;
-      const unit=(still.checked?4:240/data.speed)/validRate(pickSpeed.value);
+      const perDay=d=>Number(((still.checked?4:4*clockTickSeconds(d*4,dateHome()))/validRate(pickSpeed.value)).toFixed(3));
+      const unit=perDay(a)===perDay(b)?perDay(a):`${perDay(a)} → ${perDay(b)}`;
       const bad=b<a;
       const summary=byId("dateSummary");
       summary.classList.toggle("warn",bad);
-      summary.textContent=bad?"结束日不能早于开始日":`${n} 天 · 每天 ${Number(unit.toFixed(3))} 秒`;
+      summary.textContent=bad?"结束日不能早于开始日":`${n} 天 · 每天 ${unit} 秒`;
       byId("startDates").disabled=bad;
     }
     function chooseRange(value){
@@ -1437,7 +1532,7 @@ function replayLabel(){
     return;
   }
   const active=r.notes.filter(([k])=>k<=r.tick).at(-1)?.[0];
-  const offset=k=>span(Math.round((k-r.day*4)*60/data.speed)).slice(-5);
+  const offset=k=>span(Math.round(clockElapsed(k)-clockElapsed(r.day*4))).slice(-5);
   const here=r.notes.filter(([k,s])=>k===active && !(k===r.cue && s===r.note)).map(([,s])=>s).join("、");
   const tag=r.note?`所选 ${offset(r.cue)}  ${r.note}`:"";
   const current=here?`${offset(active)}  ${here}`:"";
@@ -1454,8 +1549,8 @@ function replayPosition(){
   if(!r || r.loading || r.error)return;
   const n=r.to-r.from+1,one=n===1;
   const pos=r.day-r.from+(r.done&&(!r.partial||frozen)?1:r.offset/4);
-  const length=Math.round(240/data.speed);
-  const sec=Math.floor(r.offset*(frozen?1:60/data.speed)+1e-6);
+  const length=4*clockTickSeconds(r.day*4);
+  const sec=Math.floor(r.offset*(frozen?1:clockTickSeconds(r.day*4))+1e-6);
   const label=one?(frozen?"当天末帧":r.wait?"等待记录":"当日进度"):
     `第 ${r.day-r.from+1} / ${n} 天`;
   const fraction=Math.max(0,Math.min(1,pos/n));
@@ -1463,7 +1558,7 @@ function replayPosition(){
   range.value=Math.round(pos*400);
   range.style.setProperty("--portion",`${fraction*100}%`);
   range.setAttribute("aria-label",one?"当天回放进度":"日期范围回放进度");
-  const time=hhmmss(Math.floor(data.start)+Math.floor(r.tick*60));
+  const time=clockLabel(r.tick);
   const stampKey=`${r.day}/${time}/${label}/${sec}`;
   if(r.labelKey===stampKey)return;
   r.labelKey=stampKey;
@@ -1577,7 +1672,7 @@ function locateDay(r,day,offset=0,focus=false){
   }
 }
 function enterDay(day,offset=0,focus=false,continuous=false){
-  const r=reel,a=day*4,volume=Math.floor(a/8640);
+  const r=reel,a=day*4,volume=clockVolumeAt(a,dateHome());
   r.request?.abort();r.request=null;
   r.transition=continuous && !frozen && islandView ?
     {weather:recordedWeather,climate:islandView.climate}:null;
@@ -1599,11 +1694,11 @@ function enterDay(day,offset=0,focus=false,continuous=false){
     return display(!contains(data) || (contains(home) && lastTick(home)>lastTick(data)) ? home : data);
   }
   if(!onlineDates())return replayFailure(r,"此离线文件中没有该日记录");
-  const current=Math.floor((home.observedThrough??lastTick(home))/8640);
+  const current=clockVolumeAt(home.observedThrough??lastTick(home),home);
   const archived=home.days?.includes(volume);
   if(!archived && volume<current){
     const next=home.days?.find(n=>n>volume)??current;
-    return missingDate(r,day,next*2160,focus);
+    return missingDate(r,day,dayOf(clockVolumeTick(next,home)),focus);
   }
   const url=archived?`/day/${volume}.json`:"/state.json";
   const request=r.request=new AbortController();
@@ -1614,7 +1709,7 @@ function enterDay(day,offset=0,focus=false,continuous=false){
     if(!packet?.frames?.length || packet.speed!==home.speed || packet.start!==home.start)
       throw Error("missing day");
     if(!includesDate(packet,day)){
-      const next=a<firstTick(packet)?dayOf(firstTick(packet)):(volume+1)*2160;
+      const next=a<firstTick(packet)?dayOf(firstTick(packet)):dayOf(clockVolumeTick(volume+1,home));
       return missingDate(r,day,next,focus);
     }
     display(packet);
@@ -1626,7 +1721,7 @@ function replayLimit(r){
   if(frozen)return 4;
   if(!r.partial)return r.until;
   const observed=lastTick(data);
-  const fraction=live?Math.min(.99999,Math.max(0,(Date.now()/1000-data.start)*data.speed/60-observed)):0;
+  const fraction=live?Math.min(.99999,Math.max(0,clockTickAt(Date.now()/1000-data.start)-observed)):0;
   return Math.min(4,Math.max(0,observed-r.day*4+fraction));
 }
 function advanceReplay(now=performance.now()){
@@ -1636,7 +1731,8 @@ function advanceReplay(now=performance.now()){
   if(document.hidden || whenPageHidden || !inView)return;
   // One rate applies to the whole selection, including storms and short visits.
   // Still mode shows exactly one stored end frame per date, even on slow phones.
-  const step=dt*rate*(frozen?1:data.speed/60)/1000;
+  const unit=frozen?1:clockTickSeconds(r.day*4);
+  const step=dt*rate/unit/1000;
   const limit=replayLimit(r);
   const next=r.offset+step;
   if(!frozen && moving && r.offset<limit){
@@ -1651,7 +1747,8 @@ function advanceReplay(now=performance.now()){
   if(next>=limit && !wait){
     if(!r.partial && r.day<r.to){
       r.skipped=0;
-      enterDay(r.day+1,Math.min(next-limit,3.999),false,true);
+      const nextUnit=frozen?1:clockTickSeconds((r.day+1)*4,dateHome());
+      enterDay(r.day+1,Math.min((next-limit)*unit/nextUnit,3.999),false,true);
       if(!r.loading)r.last=now;
       return;
     }
@@ -1694,7 +1791,7 @@ function setPlaying(value){
   }
   replayLabel();updateStatus();
 }
-function replayDates(from,to,{cue,note,place,focus=true}={}){
+function replayDates(from,to,{cue,note,place,focus=true,offset=0}={}){
   if(!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from<0 || to<from)return;
   reel?.request?.abort();
   if(cue!=null && frozen){frozen=false;moving=true;changeRate(rate)}
@@ -1706,7 +1803,7 @@ function replayDates(from,to,{cue,note,place,focus=true}={}){
   lightTween=tideTween=null;
   reel={from,to,day:from,offset:0,phase:0,wind:0,drift:0,skipped:0,loading:true,done:false,place,cue,note,last:performance.now(),notes:[]};
   setPlaying(true);
-  enterDay(from,0,focus);
+  enterDay(from,offset,focus);
   toggleMotion(true);
 }
 function restartReplay(){
@@ -1788,12 +1885,16 @@ byId("latest").onclick=()=>{
 if(byId("peopleBack"))byId("peopleBack").onclick=()=>{
   const minute=islandView.minute;
   const previous=previousActivity(minute);
-  if(previous)replayDates(dayOf(previous.at),dayOf(previous.at),{place:previous.place});
+  if(previous){
+    const day=dayOf(previous.at),lamp=islandActivities(previous.at).some(p=>p.action==="lamp");
+    const offset=clockIsNew(previous.at)?(lamp && previous.place==="main"?3:1):0;
+    replayDates(day,day,{place:previous.place,offset});
+  }
 };
 
 function refreshFrame(pulse = false) {
-  if (!pulse) islandDayNav.sync();
-  const f = currentFrame(), m = f[0];
+  if (!pulse){islandDayNav.sync();syncRateTitle()}
+  const f = data.frames[index], m = f[0];
   syncTimelineClock();
   updateStatus();
   if(!reel){
@@ -1807,7 +1908,7 @@ function refreshFrame(pulse = false) {
   const previous = islandView?.minute,previousShow=islandView?.show,previousClimate=islandView?.climate;
   prepareIsland(f);
   markJournal(m);
-  const {minute,cycle,season,clock}=islandView;
+  const {minute,cycle,season}=islandView;
   const dailyWeather = Number.isFinite(data.dailyWeatherFrom) && minute >= data.dailyWeatherFrom;
   if (reel || !moving || !inView || document.hidden || previous == null || previous > minute ||
       !isNow() || minute - previous > 5) {
@@ -1815,15 +1916,15 @@ function refreshFrame(pulse = false) {
   } else if (minute !== previous) {
     const duration = 2000;
     const newWeather = Math.floor(previous/4) !== Math.floor(minute/4) || minute === data.dailyWeatherFrom ||
-      recordedWeather !== f[8] || previousClimate?.k !== islandView.climate?.k;
+      recordedWeather !== islandView.weather || previousClimate?.k !== islandView.climate?.k;
     const weatherDuration = dailyWeather ? (newWeather ? 4000 : duration) : 0;
     lightTween = {from:previous, weather:recordedWeather, show:previousShow, climate:previousClimate,
       start:performance.now(), duration, weatherDuration};
   }
-  recordedWeather = f[8];
-  if(typeof syncPlace!=="function")text("season",[seasons[season],skyNames[f[8]],islandView.festival?.name,islandView.show?.title].filter(Boolean).join(" · "));
-  text("cycle",`第 ${cycle} 轮 · ${data.speed ?? 1}×`);
-  text("islandClock",`岛上 ${hhmmss(clock)}`);
+  recordedWeather = islandView.weather;
+  if(typeof syncPlace!=="function")text("season",[seasons[season],skyNames[islandView.weather],islandView.festival?.name,islandView.show?.title].filter(Boolean).join(" · "));
+  text("cycle",`第 ${cycle} 轮 · ${clockIsNew(minute)?1440:data.speed ?? 1}×`);
+  text("islandClock",`岛上 ${clockLabel(minute)}`);
   text("tide",`潮位 ${f[9]}%`);
   if(reel){
     byId("span").classList.toggle("behind",false);
@@ -1852,9 +1953,11 @@ function dayPicker(){
     const option=document.createElement("option");
     option.value=id;option.textContent=caption;picker.append(option);
   };
-  add("","最近 24 小时");
+  picker.title="切换实况与历史分卷，每卷记录从开服起算的 24 个现实小时";
+  picker.setAttribute("aria-label","切换实况与历史分卷，每卷为现实 24 小时");
+  add("","实况 · 近24小时");
   for(const d of days.slice().sort((a,b)=>b-a)){
-    add(String(d),`第 ${d+1} 天 · ${stamp(d*1440).slice(0,10)}`);
+    add(String(d),`历史第 ${d+1} 卷 · ${zoneStamp(data.start+d*86400).slice(0,10)}`);
   }
   picker.value=selected;
   picker.onchange=()=>{location.href=picker.value===""?"/":"/day/"+picker.value;};
@@ -1886,14 +1989,14 @@ function replayCSV(){
     +(fishingColumns.length?","+fishingColumns.join(","):"")];
   for(const f of data.frames){
     // The CSV uses the inventory but has no removal animation.
-    const {minute,clock,cycle,season,climate:c,grade,flora,fauna,show,habitat,festival,vessels,lunar,term,people}=islandState(f, false);
+    const {minute,clock,cycle,season,climate:c,grade,flora,fauna,show,habitat,festival,vessels,lunar,term,outings,people,weather}=islandState(f, false);
     const activity=[typeof visitorNames==="function"?visitorNames(f[0]):"",...vessels.map(v=>v.title),...people.map(outingTitle)].filter(Boolean).join("、");
     const structures=habitat ? Object.keys(habitat.builds).map(key=>buildNames[key]).join("、") : "";
     // Include each daily ledger only once, even when a day has many readings.
     const town=townColumns.length && minute%4===0 ? observedHarbor(minute) : null;
     const services=town && observedTownDay(data.services,minute);
-    const prep=minute%4===0 && people.find(weatherPreparation);
-    const fishing=minute%4===0 && people.find(recordedFishing);
+    const prep=minute%4===0 && outings.find(weatherPreparation);
+    const fishing=minute%4===0 && outings.find(recordedFishing);
     const meal=minute%4===0 && data.meals?.[islandRecordIndex(data.meals,minute)];
     const soup=meal?.[0]===minute;
     const routine=minute%4===0 && recordedRoutine(minute);
@@ -1902,8 +2005,8 @@ function replayCSV(){
     const duties=routine?crewRoles.flatMap((_,id)=>[
       routineTitle(routine[id+1],id,observedTownDay(data.visits,minute)),
       routineSummary(routine[id+1],decision?.[5+id])]):["","","",""];
-    csv.push([stamp(f[0]),seconds(f[0]),zoneStamp(clock),cycle,seasons[season],
-      f[6],f[7],skyNames[f[8]],...f.slice(9,13),activity,
+    csv.push([stamp(f[0]),seconds(f[0]),clockIsNew(minute)?clockLabel(minute):zoneStamp(clock),cycle,seasons[season],
+      f[6],f[7],skyNames[weather],...f.slice(9,13),activity,
       islandDate(minute),c && Number(c.t.toFixed(1)),c?.rh,c?.pressure,c?.wind,c && windGrade(c.wind),c?.gust,c && windGrade(c.gust),
       c?.rate,grade,c && flakeNames[c.flake],c?.snow,c?.hail,flora,fauna,show?.title,structures,
       c?.direction.name,c?.direction.degree,festival?.name,lunar?.label,lunar?.phaseName,term?.name,

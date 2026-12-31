@@ -284,6 +284,10 @@ class Reader(BaseHTTPRequestHandler):
             try:
                 archived=dict(feed.archives.read(day),days=data['days'],
                               observedThrough=round(data['frames'][-1][0]*SPEED))
+                # Navigate from a sealed pre-upgrade volume to later volumes
+                # without changing the compressed data on disk.
+                if 'clockFrom' in data:
+                    archived['clockFrom'] = data['clockFrom']
             except (OSError, EOFError, ValueError, zlib.error):
                 return self.send_error(503)
             if match[2]:

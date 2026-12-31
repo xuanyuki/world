@@ -4,7 +4,7 @@ _RESERVE = 10
 _FAIR = {0: 1, 1: 1, 5: .95, 6: .82, 7: .45, 15: .58, 22: .65}
 
 
-def advance_feeders(a, rng, k, hour):
+def advance_feeders(a, rng, k, hour, *, calendar=False):
     """Sample once per five ticks with a dedicated RNG. Return arrivals and notes."""
     if k % 5 or k <= a.get("feeder_tick", -1):
         return [], []
@@ -18,8 +18,8 @@ def advance_feeders(a, rng, k, hour):
     spare = a["seeds"] - _RESERVE
     c = a.get("climate")
     fair = _FAIR.get(a["weather"], 0)
-    light = int((18 - hour) * 60 + 1e-7)
-    if spare <= 0 or not c or not fair or hour < 6 or light < 2:
+    light = int((18 - hour) / 6) if calendar else int((18 - hour) * 60 + 1e-7)
+    if spare <= 0 or not c or not fair or hour < 6 or light < (1 if calendar else 2):
         return [], []
     t, wind, rain = c["t"], c["wind"], c["rate"]
     if (not -6 <= t <= 34 or wind >= 8 or c.get("gust", wind) >= 12 or rain >= 1

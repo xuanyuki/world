@@ -49,7 +49,8 @@ const paintWestReef = (() => {
       for(let i=0;i<=n;i++)c.fillRect(round(x+(u-x)*i/n),round(y+(v-y)*i/n),1,1);
     }
     const haze=options.atmosphere??[0,.08,.41,.4,.49,.23,.48,.36,.48,.57,.66,.75,.65,.83,.69,.12,.57,.56,.59,.66,.72,.55,.17,.27,.29,.27,.83,.61,.88,.53,.79,.8,.77,.76,.85][weather]??.2;
-    const sun=sin(((start/3600+minute/60+8)%24-6)*Math.PI/12);
+    const hour=options.hour??(start/3600+minute/60+8)%24;
+    const sun=sin((hour-6)*Math.PI/12);
     const day=options.eclipseDay??smooth((sun+.25)*1.96), dusk=smooth(1-abs(sun)*2.35);
     const season=floor(minute/360)%4, local=minute%360;
     const seasonal=(...a)=>mix(a[season],a[(season+(local<180?3:1))%4],smooth((abs(local-180)-120)/120));

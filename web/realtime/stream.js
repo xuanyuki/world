@@ -395,7 +395,7 @@ if(isRunning()){
       if(type==='live'){
         if(live)byId('latest').click();else url='/';
       }else if(type==='seek'){
-        if(!Number.isSafeInteger(day)||day<0||!Number.isFinite(minute)||minute<0||Math.floor(minute/1440)!==day)return;
+        if(!Number.isSafeInteger(day)||day<0||!Number.isFinite(minute)||minute<0||clockVolumeAt(logTick(minute),dateHome())!==day)return;
         const place=["east","west","all"].includes(msg.place)?msg.place:"main";
         const row=journalRows.find(r=>seconds(r.minute)===seconds(minute) &&
           (msg.note?r.content===msg.note:placeForNote(r.content)===place));

@@ -749,11 +749,11 @@ const paintEastTown = (() => {
     }
     c.globalAlpha=baseAlpha;
   }
-  return function paintEastTown(canvas,{row:r,seed=0,minute=0,phase=0,start=0,tide=50,weather=0,climate,lite=false,still=false,atmosphere,sunX=320,glow=1,panorama=false,festival,priorWeather,weatherBlend,services,trip,eclipseDay,townLife,lifeSeconds,riverSeconds,riverVisible=true}){
+  return function paintEastTown(canvas,{row:r,seed=0,minute=0,hour:localHour,phase=0,start=0,tide=50,weather=0,climate,lite=false,still=false,atmosphere,sunX=320,glow=1,panorama=false,festival,priorWeather,weatherBlend,services,trip,eclipseDay,townLife,lifeSeconds,riverSeconds,riverVisible=true}){
     if(!r||r.length<26)return;
     const c=canvas.getContext('2d'), season=Math.floor(minute/360)%4,local=minute%360;
     const blend=round((local<180?-1:1)*clamp((Math.abs(local-180)-120)/120)*32)/32;
-    const hour=round((((start/3600+minute/60+8)%24+24)%24)*60)/60;
+    const hour=localHour??round((((start/3600+minute/60+8)%24+24)%24)*60)/60;
     const sea=197-round(clamp(tide/100)*13),grey=atmosphere??haze[weather]??.35;
     const snow=round(clamp(Math.sqrt(Math.max(0,climate?.snow??0)/5))*16)/16;
     // At full daylight or full night the two lighting curves are constant.
@@ -804,7 +804,7 @@ const paintEastTown = (() => {
         const charm=festival && festivalMini(festival,rect,light,ink);
         if(services[2] || services[3])workshops(rect,light,charm,bg,r,services,snow);
         const anchor=paintTownClinic(c,{clinic:Math.abs(services[1]),repair:services[1]<0,
-          visits:life?0:services[4],minute,phase,start,weather,atmosphere,climate,lite,still,eclipseDay});
+          visits:life?0:services[4],minute,hour,phase,start,weather,atmosphere,climate,lite,still,eclipseDay});
         if(anchor && charm && services[1]>0)charm(anchor.leftEave[0]-1,anchor.leftEave[1]+1,4);
       }
       if(life)townScene(c,rect,bg,life,lifeSeconds,lite,festival);

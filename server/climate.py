@@ -40,6 +40,24 @@ def temperature_at(c, start_hour, hour):
     return c["t"] + (solar_delta(hour, amp) - solar_delta(start_hour, amp))
 
 
+def calendar_fluxes(state, fluxes, first_quarter=0):
+    """Average four six-hour exposures into the existing per-tick stock rates.
+
+    The daily climate row publishes a constant rate. Sample each remaining
+    quarter at its midpoint so both sunshine and overnight freezing contribute
+    without turning a date into four different weather observations.
+    """
+    c = state['climate']
+    start = (c['k'] % 4) * 6
+    view = dict(state, climate=c.copy())
+    samples = []
+    for hour in range(first_quarter * 6 + 3, 24, 6):
+        view['climate']['t'] = temperature_at(c, start, hour)
+        samples.append(fluxes(view, hour))
+    snow, ice, water, melt = (sum(column) / len(samples) for column in zip(*samples))
+    return round(snow, 5), round(ice, 5), water, melt
+
+
 def _solar_amplitude(cloud, wind, rh):
     # Marine fog can shade the surface even with little water aloft. Wind
     # mixes the surface layer, weakening both heating and nocturnal cooling.

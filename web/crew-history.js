@@ -6,6 +6,11 @@ function fishMealAt(k){
   if(row?.[0]===k)return crewRoles[row[1]];
 }
 
+function crewShift(p,packet){
+  if(!clockIsNew(p.at,packet))return 0;
+  return p.action==="lamp"?3:p.action==="sleep"?0:1;
+}
+
 function crewReviewNote(k,note){
   if(!note || k%4!==0)return false;
   if(note===fishMealTitle(fishMealAt(k)))return true;
@@ -54,7 +59,7 @@ function recentRoutines(packet,first,available){
     for(let id=0;id<2;id++){
       if(seen.has(day[id+1]?.[0]))continue;
       const entry=routineReview(packet,day,id);
-      if(!entry || seen.has(entry.key) || !available(at))continue;
+      if(!entry || seen.has(entry.key) || !available(at) || !available(at+crewShift(entry,packet)))continue;
       groups[entry.section].push(entry);
       seen.add(entry.key);
     }
@@ -102,7 +107,8 @@ function crewHistory(packet) {
     if(at<first)break;
     if(crewRoles[id] && available(at))soups.push({at,kind:crewRoles[id],action:"fishMeal"});
   }
-  return [...prepared,...caught,...empty,...soups,...pairs,...recentRoutines(packet,first,available)];
+  return [...prepared,...caught,...empty,...soups,...pairs,...recentRoutines(packet,first,available)]
+    .filter(p=>available(p.at+crewShift(p,packet)));
 }
 
 const updateCrewHistory=(()=>{
@@ -141,6 +147,9 @@ const updateCrewHistory=(()=>{
     const event=crewTeamJobs[p.action] && data.events.find(([m,body])=>logTick(m)===p.at && body.startsWith("人物 · "));
     const title=p.title??(p.action==="fishMeal"?fishMealTitle(p.kind):outingTitle(p));
     linkedResident=crewRoles.indexOf(p.kind);
+    // Keep the actual journal key at midnight while opening on the active shift.
+    const offset=crewShift(p,data);
+    if(offset)return replayDates(dayOf(p.at),dayOf(p.at),{cue:p.at,note:event?.[1]??title,place:"main",offset});
     jumpToMinute(p.at/data.speed,{content:event?.[1]??title},"main");
   };
   return (_minute,visible)=>{

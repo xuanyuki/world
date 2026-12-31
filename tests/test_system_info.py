@@ -78,7 +78,7 @@ class SystemPageTest(unittest.TestCase):
         refresh = f'/system.json?since={packet["minutes"][-1][0]}'
         self.assertNotIn("minutes", json.load(self.request(refresh)))
         self.assertEqual(self.server.state, original)
-        self.publish(10)
+        self.publish(15)
         newer = json.load(self.request(refresh))
         self.assertGreater(newer["last"], packet["last"])
         self.assertNotIn("minutes", newer)

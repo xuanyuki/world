@@ -8,7 +8,8 @@ import sqlite3
 import time
 
 import journal_index
-from island_v3 import SPEED, DAY
+from island_v3 import SPEED
+from sim_clock import minute_at, rolling_cutoff, volume_at, volume_tick
 
 
 def validate_town(obj, last):
@@ -47,12 +48,15 @@ def combined(today, prior, days):
     p = dict(today, days=days)
     if not prior or prior['day']+1!=today['day']:
         return p
-    cutoff=round(today['frames'][-1][0]*SPEED)-1440*SPEED
+    clock = today.get('clockFrom')
+    newest = round(today['frames'][-1][0] * SPEED)
+    cutoff = rolling_cutoff(newest, clock)
+    cutoff_minute = minute_at(newest, clock) - 1440
     p['frames']=[f for f in prior['frames'] if round(f[0]*SPEED)>cutoff]+today['frames']
     p['events']=[e for e in prior['events'] if round(e[0]*SPEED)>cutoff]+today['events']
     # Compare minute buckets, not sub-second scheduling delays at the boundary.
     p['minutes']=[r for r in prior['minutes']
-                  if int((r[0]-today['start']+.005)//60)>cutoff//SPEED]+today['minutes']
+                  if int((r[0]-today['start']+.005)//60)>cutoff_minute]+today['minutes']
     for key in ('episodes','animals','shows','vessels'):
         p[key]=list({(e['at'],e.get('kind')):e for e in prior.get(key,[])+today.get(key,[])
                      if e['until']>cutoff}.values())
@@ -71,7 +75,7 @@ def combined(today, prior, days):
             p[key] = [r for r in prior.get(key,[]) if r[0]+4>cutoff] + today[key]
     for key,records in (
         ('climate',prior.get('climate',[])+today.get('climate',[])),
-        ('history',prior['habitat'].get('history',[])+[[today['day']*8640,today['habitat']['builds']]]
+        ('history',prior['habitat'].get('history',[])+[[volume_tick(today['day'], clock), today['habitat']['builds']]]
                    +today['habitat'].get('history',[]))
     ):
         # A departure at the cutoff can still be visible in the next frame.
@@ -130,6 +134,8 @@ class Archives:
     def query(self, params, view):
         result = journal_index.query(self.journal, params)
         result.update(start=view["start"], day=view["day"], days=view["days"])
+        if "clockFrom" in view:
+            result["clockFrom"] = view["clockFrom"]
         return result
 
     def health(self, view):
@@ -147,9 +153,11 @@ class Archives:
             issues.append("采样时间重复或错序")
         # A restart can legitimately leave unobserved dates in the window.
         # Report gaps separately from readiness and consistency failures.
-        lower = max(0, tick // SPEED - 1439)
-        present = sum(lower <= m <= tick // SPEED for m in stamps)
-        first = max(0, (tick // 4 - 2159) * 4)
+        clock = view.get("clockFrom")
+        newest = minute_at(tick, clock)
+        lower = max(0, newest - 1439)
+        present = sum(lower <= m <= newest for m in stamps)
+        first = max(view.get("harborFrom", 0), (rolling_cutoff(tick, clock) // 4 + 1) * 4)
         days = [r[0] for r in view["harbor"] if first <= r[0] <= tick]
         if len(set(days)) != len(days):
             issues.append("群岛日账重复")
@@ -157,7 +165,7 @@ class Archives:
             validate_town(view, tick)
         except ValueError as exc:
             issues.append(str(exc))
-        journal = sum(round(m * SPEED) // DAY == day for m, _ in view["events"])
+        journal = sum(volume_at(round(m * SPEED), clock) == day for m, _ in view["events"])
         indexed = None
         try:
             uri = self.journal.as_uri() + "?mode=ro"
@@ -171,7 +179,7 @@ class Archives:
         if disk < 1024:
             issues.append("数据卷可用空间不足 1 GiB")
         return dict(ok=not issues, checked=round(now, 3), last=view["last"], tick=tick, day=day,
-                    minutes=present, missingMinutes=tick // SPEED + 1 - lower - present,
+                    minutes=present, missingMinutes=newest + 1 - lower - present,
                     islandDays=len(days), missingDays=(tick - first) // 4 + 1 - len(days),
                     townDays=len(view["services"]), crossings=len(view["visits"]),
                     journal=journal, indexed=indexed, freeMiB=disk, issues=issues)

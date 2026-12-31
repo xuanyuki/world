@@ -59,11 +59,25 @@ function trackPlace(id){
   choosePlace(id,false);
   syncPlace(false,true);
 }
+// During a tick the player only refreshes the main tide reading. Mirror
+// changes without rebuilding the harbor chart or disturbing keyboard focus.
+let tideBrief=null,tideFigure=null;
+function syncPlaceTide(tide=islandView?.tide){
+  if(!Number.isFinite(tide))return;
+  for(const node of [tideBrief,tideFigure]){
+    if(!node)continue;
+    const value=node.textContent.replace(/\d+%/,`${tide}%`);
+    if(value!==node.textContent)node.textContent=value;
+  }
+}
+if(typeof MutationObserver!=="undefined" && byId("tide"))
+  new MutationObserver(()=>syncPlaceTide()).observe(byId("tide"),{childList:true});
 function syncPlace(animate=false,manual=false){
   const menu=byId("places");
   if(!menu)return;
   const player=byId("islandPlayer"), details=byId("isleFigures");
   const {minute,season,festival,show,services,trip}=islandView, f=currentFrame();
+  const tide=islandView.tide??f[9];
   const row=islandView.harbor=observedHarbor(minute);
   const previous=activePlace;
   activePlace=row?placeChoice:"main";
@@ -87,10 +101,11 @@ function syncPlace(animate=false,manual=false){
   details.hidden=activePlace==="main";
   details.classList.toggle("isTown",activePlace==="east" && !!services);
   byId("mainFigures").hidden=!details.hidden;
-  text("season",[activePlace==="main"?"":placeNames[activePlace],seasons[season],skyNames[f[8]],
+  text("season",[activePlace==="main"?"":placeNames[activePlace],seasons[season],skyNames[islandView.weather??f[8]],
     festival?.name,show?.title].filter(Boolean).join(" · "));
   renderHarborTrend(activePlace,minute,data);
   if(!row){
+    tideBrief=tideFigure=null;
     lastFigureKey="";
     if(hasPlaces)text("placeBrief","这段记录只有灯塔岛");
     return;
@@ -98,8 +113,8 @@ function syncPlace(animate=false,manual=false){
   const [,pine,broad,marsh,dune,reef,flat,exposed,fish,families,houses,damaged,food,crop,
     caught,eaten,trade,waste,coins,wood,logged,repaired,built,boats,stalls,hazard]=row;
   const transfer=activePlace==="east"?townTransferAt(data,row[0]):undefined;
-  const key=[activePlace,row,f[9],services,trip,String(transfer)].join("/");
-  if(key===lastFigureKey)return;
+  const key=[activePlace,row,services,trip,String(transfer),islandView.life?.town?.summary].join("/");
+  if(key===lastFigureKey){syncPlaceTide(tide);return}
   lastFigureKey=key;
   const days=Math.floor(food/families);
   const market=stalls?`开市 ${stalls} 摊`:"休市";
@@ -107,12 +122,14 @@ function syncPlace(animate=false,manual=false){
   const openings=Math.max(0,houses-damaged-families);
   const homes=[`${families} 户`,`${houses} 间房`,damaged?`${damaged} 间受损`:openings?`空置 ${openings} 间`:"已住满"].join(" · ");
   const income=`收粮 ${crop} · 渔获 ${caught}`;
-  const briefs={main:`左右拖动画面 · 东湾镇 ${families} 户 · 西礁潮位 ${f[9]}%`,east:`${families} 户 · 存粮可供 ${days} 天`,
-    west:`潮位 ${f[9]}% · 近海鱼群 ${fish}/100`,all:"点击岛屿进入近景",map:"点击岛屿进入近景"};
+  const briefs={main:`左右拖动画面 · 东湾镇 ${families} 户 · 西礁潮位 ${tide}%`,east:`${families} 户 · 存粮可供 ${days} 天`,
+    west:`潮位 ${tide}% · 近海鱼群 ${fish}/100`,all:"点击岛屿进入近景",map:"点击岛屿进入近景"};
   const visiting=trip && (activePlace==="all" || activePlace==="map" ||
     [trip[1],trip[2]].includes(["main","east","west"].indexOf(activePlace)));
   const visit=visiting?tripTitle(trip):"";
   text("placeBrief",visit||briefs[activePlace]);
+  tideBrief=!visit && (activePlace==="main" || activePlace==="west") ? byId("placeBrief") : null;
+  tideFigure=null;
   if(details.hidden)return;
   const town=[];
   if(activePlace==="east" && services){
@@ -138,12 +155,12 @@ function syncPlace(animate=false,manual=false){
       built>0?`新建 ${built} 间`:built<0?`拆除 ${-built} 间`:""].filter(Boolean).join(" · ")]]:[])
   ]:activePlace==="west"?[
     ["礁岸",`植被覆盖 ${reef}/7 格`],["潮滩",`生物栖息 ${flat}/5 格`],
-    ["露滩",`日初 ${exposed}/5 格 · 当前潮位 ${f[9]}%`],
+    ["露滩",`日初 ${exposed}/5 格 · 当前潮位 ${tide}%`],
     ["近海",`鱼群指数 ${fish}/100`],["捕捞",`东湾镇今日渔获 ${caught} 份`],
     ["育幼","湿地与潮滩为鱼苗提供栖息地"]
   ]:[
     ["灯塔岛","灯塔、木屋与栈桥"],["东湾岛",`面积约为灯塔岛的 4 倍 · ${families} 户`],
-    ["西礁",`潮间带 · 近海鱼群 ${fish}/100`],["潮位",`${f[9]}% · 浅滩随潮水涨落`],
+    ["西礁",`潮间带 · 近海鱼群 ${fish}/100`],["潮位",`${tide}% · 浅滩随潮水涨落`],
     ...(activePlace==="map"?[["航道","虚线为航道和进港支线，黄点为港口"],
     ["船迹","橙色为已记录航次，浅蓝为驶出全景后最多 3 秒的推算位置"]]:[
     ["港市",market],["粮仓",`${food} 份 · 可供 ${days} 天`]])
@@ -156,6 +173,7 @@ function syncPlace(animate=false,manual=false){
   }
   details.replaceChildren(...rows.map(([name,value])=>{
     const div=document.createElement("div"), dt=document.createElement("dt"), dd=document.createElement("dd");
+    if(name==="潮位" || name==="露滩")tideFigure=dd;
     dt.textContent=name;dd.textContent=value;div.append(dt,dd);return div;
   }));
 }
@@ -188,7 +206,7 @@ scene.addEventListener?.("click",e=>{
   if(id)selectPlace(id);
 });
 
-// Harbor observations are daily (four world ticks), frame times are in real minutes.
+// Harbor observations are daily (four world ticks), frame timestamps use the legacy encoding.
 function renderHarborTrend(place, minute, packet) {
   const root = byId('harborTrend');
   if (!root) return;

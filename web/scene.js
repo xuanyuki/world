@@ -1,8 +1,11 @@
 function islandMoment(elapsed, start, speed = 1) {
   const minute = Math.round(elapsed * speed);
+  // hhmmss adds UTC+8. Supply island midnight in that same coordinate system.
+  const calendarClock=typeof clockIsNew==="function" && clockIsNew(minute);
+  const clock=calendarClock ? (minute%4)*21600-28800 : start+minute*60;
   return {
     minute, cycle: Math.floor(minute / 1440) + 1,
-    season: Math.floor((minute % 1440) / 360), clock: start + minute * 60
+    season: Math.floor((minute % 1440) / 360), clock
   };
 }
 // These streams never consume layout, ecology or atmospheric random numbers.
@@ -339,11 +342,13 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
   if(still)phase=windPhase=0;
   const {minute, season} = islandMoment(elapsed, start, speed);
   const layout=islandLayout(habitat?.seed);
-  const lightMinute=context.replayTick??(still?minute:context.lightMinute??minute);
-  // Replay glints belong to a precise instant. Do not use the rounded
-  // daylight bucket or the decorative wave timer, which drifts when seeking.
-  const riverSeconds=context.replayTick!=null?context.replayTick*60/speed:context.riverSeconds??phase/speed;
-  const clock=start+lightMinute*60;
+  const lightMinute=context.lightMinute??context.replayTick??minute;
+  const calendarClock=typeof clockIsNew==="function" && clockIsNew(lightMinute);
+  const hour=calendarClock ? clockHour(lightMinute) : (((start+lightMinute*60)/3600+8)%24+24)%24;
+  // Only the old coast backgrounds use quarter-tick daylight buckets.
+  const coastTime=calendarClock ? {minute:lightMinute,hour} : {minute:Math.round(lightMinute*4)/4};
+  const riverSeconds=context.riverSeconds??(calendarClock ? clockElapsed(lightMinute) :
+    context.replayTick!=null ? context.replayTick*60/speed : phase/speed);
   const priorWeather=context.priorWeather??weather, weatherBlend=still?1:context.weatherBlend??1;
   const between=fn=>{
     const to=fn(weather);
@@ -361,10 +366,10 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
   const traces={};
   for(const {key,at,lowered} of removed){
     if(lowered && (still || minute>at || !impact))continue;
-    const age=impact?.at===at?impact.seconds*speed/60:minute-at;
+    const age=impact?.at!==at ? minute-at : calendarClock ?
+      clockTickAt(clockElapsed(at)+impact.seconds)-at : impact.seconds*speed/60;
     if(age>=0 && age<10 && !built(key))traces[key]=age/10;
   }
-  const hour = ((clock / 3600 + 8) % 24 + 24) % 24;
   const clamp = x => Math.min(1, Math.max(0, x));
   const smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
   const sunlight = Math.sin((hour - 6) * Math.PI / 12);
@@ -374,7 +379,7 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
     lunar ? islandMoonPhase(lightMinute,context.calendar.anchor) : wrap(lightMinute-shift,120)/120;
   const instantStar=context.show?.kind==="shooting" && context.show.until-context.show.at===1;
   const previous=context.priorShow;
-  const skyMinute=context.replayTick??(still ? minute : context.skyMinute??lightMinute);
+  const skyMinute=context.skyMinute??context.replayTick??lightMinute;
   const show = instantStar ? context.show : visibleSkyEvent(context.show,weather,skyMinute) ??
     (previous?.kind==="shooting" && previous.until-previous.at===1 ? null :
       visibleSkyEvent(previous,priorWeather,lightMinute));
@@ -529,18 +534,22 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
       c.globalAlpha = 1;
     }
   }
-  const progress = (hour + (night ? 6 : 18)) % 24 / 12;
-  const sunX = 103 + Math.round(434*progress), sunY = Math.round(141-122*Math.abs(sunlight));
+  // A frozen one-tick eclipse previews mid-event. At 18:00 the moon
+  // would otherwise be invisible on the horizon for the entire preview.
+  const orbHour=calendarClock && show && skyMinute!==lightMinute ? clockHour(skyMinute) : hour;
+  const elevation=Math.abs(orbHour===hour ? sunlight : Math.sin((orbHour-6)*Math.PI/12));
+  const progress = (orbHour + (night ? 6 : 18)) % 24 / 12;
+  const sunX = 103 + Math.round(434*progress), sunY = Math.round(141-122*elevation);
   const solar = night ? "#fff6da" : "#fffad4";
-  const discAlpha=smooth(Math.abs(sunlight)/.14)*smooth((.49-grey)/.13);
+  const discAlpha=smooth(elevation/.14)*smooth((.49-grey)/.13);
   const sky = {c,W,H,rect,ellipse,line,poly,mix,light,day,phase,minute,seed:layout.seed,
     weather,climate,gust,still,wind,lite,grey,priorWeather,weatherBlend,opticsEnabled:true};
   const skyView={...sky,solar,sunX,sunY,night,moon,show,discAlpha,
-    minute:instantStar ? show.at+(context.shootingProgress??.5) : skyMinute};
+    minute:instantStar && (!calendarClock || context.skyMinute==null) ? show.at+(context.shootingProgress??.5) : skyMinute};
   if(neighbor){
     const east=context.place==="east", quant=lite?12:24;
     const mask=(east?paintEastTown:paintWestReef)(canvas,{row:context.harbor,seed:layout.seed,
-      minute:Math.round(lightMinute*4)/4,phase,start,tide,weather,climate,lite,still,festival,priorWeather,weatherBlend,eclipseDay,
+      ...coastTime,phase,start,tide,weather,climate,lite,still,festival,priorWeather,weatherBlend,eclipseDay,
       services:context.services,trip:context.trip,townLife:context.townLife,lifeSeconds:context.lifeSeconds,riverSeconds,
       sunX,glow:Math.round(radiance*discAlpha*12)/12,atmosphere:Math.round(grey*quant)/quant});
     if(discAlpha||show){
@@ -548,7 +557,7 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
       if(mask)c.clip(mask);
       else{c.beginPath();c.rect(0,0,W,east?46:89);c.clip()}
       const horizon=east?74:94;
-      const reducedSky={...skyView,sunY:Math.round(horizon-(horizon-20)*Math.abs(sunlight))};
+      const reducedSky={...skyView,sunY:Math.round(horizon-(horizon-20)*elevation)};
       paintSkyArt(reducedSky);
       if(show?.kind==="rainbow"){c.scale(1,horizon/140);paintOptics(skyView)}
       else if(show?.kind==="halo")paintOptics(reducedSky);
@@ -753,7 +762,7 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
   if(view){
     const quant=lite?12:24;
     paintArchipelagoCoasts(canvas,c,view,{panorama:true,row:context.harbor,seed:layout.seed,
-      minute:Math.round(lightMinute*4)/4,phase,start,tide,weather,climate,lite,still,festival,priorWeather,weatherBlend,eclipseDay,
+      ...coastTime,phase,start,tide,weather,climate,lite,still,festival,priorWeather,weatherBlend,eclipseDay,
       services:context.services,trip:context.trip,townLife:context.townLife,lifeSeconds:context.lifeSeconds,riverSeconds,
       sunX,glow:Math.round(radiance*discAlpha*12)/12,atmosphere:Math.round(grey*quant)/quant});
   }
@@ -1251,8 +1260,8 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
     line(x-spread,y+wing,x-2,y-2,ink);line(x-2,y-2,x,y,ink);
     line(x,y,x+2,y-2,ink);line(x+2,y-2,x+spread,y+wing,ink);
   }
-  paintFauna({...landscape,animals,minute:context.faunaMinute??minute,pierSeconds});
-  if(typeof paintVisitors==="function")paintVisitors(c,elapsed,phase,offset,day,light,rect,ellipse,line,poly,context.replayTick??minute);
+  paintFauna({...landscape,animals,minute:context.faunaMinute??context.replayTick??minute,pierSeconds});
+  if(typeof paintVisitors==="function")paintVisitors(c,elapsed,phase,offset,day,light,rect,ellipse,line,poly,calendarClock?lightMinute:context.replayTick??minute);
   if(c!==screen){
     screen.drawImage(shoreLayers.get(canvas).main,-160,-32);
     c=screen;
@@ -1261,7 +1270,7 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
   if(castAdrift)castAdrift();
   if(view && context.harbor && context.trip){
     const trip=context.trip;
-    IslandExchange.paint(c,trip,context.replayTick??context.exchangeTick,{
+    IslandExchange.paint(c,trip,context.exchangeTick??context.replayTick,{
       view,tide,day,light,lite,still,host:trip[2]===2?null:trip[2]===1?2:trip[5]&1,
       ...context.exchange?.options
     },context.exchange?.state);

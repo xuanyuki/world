@@ -32,7 +32,8 @@ function paintSkyArt({c,W,rect,line,ellipse,poly,mix,minute,day,solar,sunX,sunY,
   const t=event ? (minute-event.at)/(event.until-event.at) : 0;
   // The sky clock interpolates live samples and follows the exact replay
   // cursor. Decorative wave time accumulates differently at each speed.
-  const time=event ? (minute-event.at)*10 : 0;
+  const time=!event ? 0 : typeof clockElapsed==="function" ?
+    clockElapsed(minute)-clockElapsed(event.at) : (minute-event.at)*10;
   const air=1-grey*.93, airy=air*discAlpha, tau=2*Math.PI;
   const energy=event ? air*(.5+.5*event.strength)*Math.min(1, .27+Math.sin(Math.PI*t)*2.9) : 0;
   let state=(event?.seed??seed)>>>0;

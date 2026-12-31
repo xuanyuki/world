@@ -3,11 +3,13 @@ import random
 from collections import Counter
 
 if __package__:
-    from .climate import advance_weather, clamp, soil_delta, solar_delta, temperature_at
+    from .climate import SNOW, advance_weather, calendar_fluxes, clamp, soil_delta, solar_delta, temperature_at
     from .nature import eclipse_window, moon_phase
+    from .sim_clock import hour_at
 else:
-    from climate import advance_weather, clamp, soil_delta, solar_delta, temperature_at
+    from climate import SNOW, advance_weather, calendar_fluxes, clamp, soil_delta, solar_delta, temperature_at
     from nature import eclipse_window, moon_phase
+    from sim_clock import hour_at
 
 
 def daily_outlook(a, epoch, k, fluxes, members):
@@ -100,9 +102,10 @@ def _daily_dates(a, epoch, k, fluxes, members, *, first_only):
         from daily_weather_core import advance_daily_weather
     first=(k//4+1)*4
     end=first+(4 if first_only else 28)
-    hours={i:(epoch/3600+8+i/60)%24 for i in range(k,end)}
+    clock=a.get('clockFrom')
+    hours={i:hour_at(epoch,i,clock) for i in range(k,end)}
     heat={t:solar_delta(hour,1) for t,hour in hours.items()}
-    start={name:a[name] for name in ('weather','moisture','dailyWeatherFrom','calendarFrom','stormsFrom') if name in a}
+    start={name:a[name] for name in ('weather','moisture','dailyWeatherFrom','calendarFrom','stormsFrom','clockFrom') if name in a}
     start.update(climate=a['climate'].copy(), snow=a.get('snow',0))
     seeds=random.Random(f"island-daily-outlook:{a['seed']}:{a['entropy']}:{k}")
     days=range(first,end,4)
@@ -111,12 +114,21 @@ def _daily_dates(a, epoch, k, fluxes, members, *, first_only):
 
     def finish(state,t,stop):
         c=state["climate"]
-        mid=(hours[t]+(stop-t-1)/120)%24
         temp=c["t"]
         amp=c.get("solarAmp",0)
-        observation=dict(state,climate=dict(c,t=temperature_at(c,hours[t],mid)))
-        ds=fluxes(observation,mid)[0]
         initial=state["snow"]
+        if clock is not None and t >= clock:
+            temp=temperature_at(c,(c['k']%4)*6,hours[t])
+            observation=dict(state,climate=c.copy())
+            # A dry, bare date cannot add snow. Avoid evaluating all four
+            # exposures for each ensemble member in that common case.
+            ds=0
+            if initial or state['weather'] in SNOW or state['weather']==16:
+                ds=calendar_fluxes(state,fluxes,t%4)[0]
+        else:
+            mid=(hours[t]+(stop-t-1)/120)%24
+            observation=dict(state,climate=dict(c,t=temperature_at(c,hours[t],mid)))
+            ds=fluxes(observation,mid)[0]
         state["snow"]=round(clamp(initial+ds*(stop-t),0,30),5)
         low=high=temp
         for i in range(t,stop):

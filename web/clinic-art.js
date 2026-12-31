@@ -7,10 +7,10 @@ const paintTownClinic = (() => {
     leftEave:Object.freeze([488,level===2?96:104]),rightEave:Object.freeze([514,level===2?96:104]),
     gate:Object.freeze([501,123]),post:Object.freeze([526,117])
   }));
-  function paintTownClinic(c,{clinic,repair=false,visits=0,minute=0,start=0,phase=0,still=false,lite=false,weather=0,atmosphere,climate,eclipseDay}={}){
+  function paintTownClinic(c,{clinic,repair=false,visits=0,minute=0,hour:localHour,start=0,phase=0,still=false,lite=false,weather=0,atmosphere,climate,eclipseDay}={}){
     if(clinic!==1 && clinic!==2)return;
     const hospital=clinic===2, top=hospital?96:104, t=still?0:phase;
-    const hour=round((((start/3600+minute/60+8)%24+24)%24)*60)/60;
+    const hour=localHour??round((((start/3600+minute/60+8)%24+24)%24)*60)/60;
     const f=clamp((sin((hour-6)*Math.PI/12)+.25)*1.96),day=eclipseDay??f*f*(3-2*f);
     const light=.12+.88*day*(1-clamp(atmosphere??haze[weather]??.35)*.28);
     const snow=round(clamp(Math.sqrt(max(0,climate?.snow??0)/5))*6);

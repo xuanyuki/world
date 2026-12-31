@@ -138,7 +138,8 @@ function drawJournal(records, preserve) {
     button.onclick = () => {
       if (!data.dailyFrames && live && minute < data.frames[0][0]) {
         const place=placeForNote(content);
-        location.href = `/day/${dayIndex ?? Math.floor(minute / 1440)}?minute=${minute}`+(place==="main"?"":`&island=${place}`)+`&note=${encodeURIComponent(content)}`;
+        const volume=dayIndex ?? clockVolumeAt(logTick(minute),dateHome());
+        location.href = `/day/${volume}?minute=${minute}`+(place==="main"?"":`&island=${place}`)+`&note=${encodeURIComponent(content)}`;
       } else jumpToMinute(minute, row);
     };
     li.append(button);
