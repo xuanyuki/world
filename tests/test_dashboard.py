@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlencode
 
 from archives import Archives
@@ -67,10 +68,22 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(state["start"], self.world.start)
         self.assertEqual(state["frames"][0][0], 0)
         self.assertEqual(len(state["decisions"]), 1)
-        health = self.fetch("/health.json")
-        self.assertTrue(health["ok"], health)
-        self.assertEqual(health["indexed"], len(state["events"]))
+        self.assertEqual(self.fetch("/health.json")["indexed"], len(state["events"]))
         self.assertEqual(len(self.fetch("/live.json")["points"][-1]), 21)
+
+    def test_data_volume_space_warning_and_recovery(self):
+        # Unit tests use /tmp, a 32 MiB tmpfs in Compose. The smoke test checks real /data.
+        with patch("archives.shutil") as disk:
+            for seconds, free_mib in [(10, 1023), (20, 1024)]:
+                with self.subTest(free_mib=free_mib):
+                    disk.disk_usage.return_value.free = free_mib * 1024**2
+                    self.server.publish(self.step(seconds))
+                    disk.disk_usage.assert_called_with(self.root)
+                    health = self.fetch("/health.json")
+                    self.assertEqual(health["freeMiB"], free_mib)
+                    self.assertEqual(health["ok"], free_mib >= 1024, health)
+                    expected = ["数据卷可用空间不足 1 GiB"] if free_mib < 1024 else []
+                    self.assertEqual(health["issues"], expected)
 
     def test_sse_full_pulse_and_incremental_replay(self):
         stream = self.request("/events?delta=1")

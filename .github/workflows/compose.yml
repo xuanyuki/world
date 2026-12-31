@@ -20,9 +20,10 @@ jobs:
         run: |
           docker compose config --quiet
           for file in web/*.js web/realtime/*.js; do node --check "$file"; done
-      - name: Build image and run isolated tests
+      - name: Build image
+        run: docker compose build
+      - name: Run isolated tests
         run: |
-          docker compose build
           docker compose run --rm --no-deps -v "$PWD/tests:/tests:ro" -e PYTHONPATH=/app/server world python -m unittest discover -s /tests -v
       - name: Start and verify the dashboard
         run: |
