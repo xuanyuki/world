@@ -94,6 +94,13 @@ assert.equal(context.activityTitle(null,solo.people),"守塔人巡检");
 assert.match(read("keeperCondition"),/同类情形下已选 7 次/);
 assert.ok(solo.life.rooms[1]);
 const csv=context.replayCSV();
+const [header,...records]=csv.split("\r\n").map(row=>row.split(","));
+assert.doesNotMatch(header.join(","),/CPU|内存|负载|磁盘|网卡/);
+assert.equal(header[5],"树木");
+for(const row of records){
+  assert.equal(row.length,header.length);
+  assert.deepEqual(row.slice(5,8),["4","1","晴"]);
+}
 for (const [,,title] of cases) assert.equal(csv.split(title).length,2);
 assert.equal(JSON.stringify(data),before);
 // Choosing one record should use the journal's full-day replay for the lead.

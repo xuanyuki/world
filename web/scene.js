@@ -333,7 +333,7 @@ function paintArchipelagoCoasts(canvas,c,view,options){
 function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = phase, habitat, context = {}) {
   const screen=canvas.getContext("2d"), W = 640, H = 248;
   let c=screen;
-  const [elapsed, , , , , link, nTree, nBird, weather, tide, flowers] = frame;
+  const [elapsed, , , , , , nTree, nBird, weather, tide, flowers] = frame;
   const {climate=null, animals=[], removed=[], still=false,lite=false} = context;
   const impact=still?null:context.impact;
   if(still)phase=windPhase=0;
@@ -900,36 +900,10 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
     }
     if(context.rooms)paintCabinLife(landscape,x,y,home,context.rooms,context.lifeSeconds??20);
     if(festival){
-      if(festival.kind==="dragon"){
-        // Tie the cut stems to the left eave. Even in a gust the tips stop at x-15.
-        const mugwort=[
-          "....#....",
-          "...hgd...",
-          "...dgd...",
-          "..rRrrb..",
-          "..brrbr..",
-          ".r.gdg.b.",
-          "..hgdgh..",
-          ".hgdhsdg.",
-          "gd.hgd.gd",
-          "..gsdd..d",
-          ".d.hgdg..",
-          "...gd.d..",
-          "...d....."
-        ];
-        const tones={
-          "#":ink, d:light("#234d42","#102a35"), s:light("#487c60","#214550"),
-          g:light("#85aa87","#416a69"), h:light("#c9dcb3","#779798"),
-          b:roofShade, r:light("#e4332c","#a83243"), R:light("#ff8060","#ca5554")
-        };
-        const lean=Math.round(wind.x*(.35+.3*gust+.35*Math.sin(windPhase*.49+x)));
-        for(let j=0;j<mugwort.length;j++){
-          const row=mugwort[j],left=x-24+(j>=7?lean:0);
-          for(let i=0;i<row.length;i++){
-            if(row[i]!==".")rect(left+i,y-14+j,1,1,tones[row[i]]);
-          }
-        }
-      }else charm(x-19,y-14,style===layout.huts[0]?0:2);
+      // Leave the swinging door clear, including the New Year couplets.
+      const peg=x-(festival.kind==="spring"?4:5);
+      const sway=Math.round(wind.x*(.35+.3*gust+.35*Math.sin(windPhase*.49+x)));
+      paintHutCharm(landscape,festival.kind,peg,y-11,sway,(festival.seed+(home===0?0:2))&3);
       if(festival.kind==="spring"){
         for(const u of [-16,-8]){
           rect(x+u,y-10,2,9,red);
@@ -1172,7 +1146,7 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
     } else {
       bar(-6,-14,12,7,cream);bar(-7,-15,14,2,stripe);bar(-4,-13,4,4,stone);
       bar(2,-13,3,4,stone);line(...point(9,-21),...point(9,-7),ink);
-      bar(10,-21,5,3,link?red:cream);
+      bar(10,-21,5,3,stripe);
     }
     if(swell)breaker(x-13,y+2,10,clamp(.47-wave*.58));
   }
@@ -1282,6 +1256,43 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
   if(view)c.restore();
   weatherLayer(paintWeather);
   c.globalAlpha=1;
+}
+
+// Five-pixel wall ornaments have their own silhouettes at the scale of a door.
+const hutCharms={
+  christmas:[".rgr.","harab","a...a","b...a",".bab."],
+  dragon:   ["..b..",".rrr.",".aha.","ababa","b.a.b","..b.."],
+  spring:   ["..t..",".aaa.",".hgb.",".bab.","..t..","..a.."],
+  lantern:  ["..g..","a.h.a","hahah",".tat.","..g.."],
+  arbor:    ["..ba.","a.ha.",".ab..",".ttt.",".bbb."],
+  qingming: ["..g..",".agt.","ggggg",".tga.","..g..",".a.t."],
+  weave:    [".aga.","aa.tt",".bgt.","..g..",".a.t."],
+  moon:     [".aga.",".ata.","aaaaa","a#t#a",".aba."],
+  nation:   ["..a..","aahaa",".aaa.",".ata.","t...t"],
+  pumpkin:  ["..t..",".aaa.","a#a#a","ha#ba",".bbb."],
+  solstice: ["..g..",".w.w.",".wtw.","haaaa",".bbb."],
+  snow:     ["w.a.w",".hah.","aawaa",".tat.","w.a.w"],
+  embroider:["..g..",".ata.","atgta",".tat.",".aga."],
+  splash:   ["..a..","h.a.h",".tat.","baaab",".bbb."],
+  torch:    ["..a..",".ag..",".aga.",".ttt.","..b.."],
+  naadam:   ["..g..",".aat.","awwwt","arrrt",".bbb."],
+  autumnDrum:["..t..",".ttt.","awawa","babab",".ttt."],
+  harvest:  ["..g..","aat.a",".ata.",".ttt.","..r.."]
+};
+function paintHutCharm({rect,light,mix,ink,day},kind,x,y,sway,variant){
+  const [body,trim]=festivalMotifs[kind],rows=hutCharms[kind];
+  const a=body[variant],night=1-day;
+  const tones={
+    "#":ink,a:mix(a,ink,.22*night),b:mix(a,ink,.42+.15*night),
+    h:mix(a,"#fffad6",.4),t:mix(trim[variant],ink,.16*night),
+    g:light("#ffbe40","#ffa62e"),r:light("#e4332c","#bd343f"),w:light("#fff9ec","#ffdfa8")
+  };
+  rect(x,y,1,1,ink);
+  const left=x-2+Math.sign(sway);
+  for(let j=0;j<rows.length;j++)for(let i=0;i<5;i++){
+    const pixel=rows[j][i];
+    if(pixel!==".")rect(left+i,y+1+j,1,1,tones[pixel]);
+  }
 }
 
 // Each charm hangs from column 5 of the first row. The two colour sets

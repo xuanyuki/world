@@ -14,7 +14,7 @@ button,input,select{font:inherit;color:inherit;cursor:pointer}button{border:0;ba
 button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--sea);outline-offset:4px}
 button:hover:not(:disabled){background:var(--pale);color:var(--sea)}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 main{width:min(1456px,94vw);margin:0 auto 60px}
-header,.row,.bar,nav,.sign,.status,.stats,.foot{display:flex;align-items:center}
+header,.bar,nav,.sign,.status,.foot{display:flex;align-items:center}
 header{height:82px;justify-content:space-between}
 h1{font-size:26px;letter-spacing:2px;font-weight:750;margin:0 0 0 9px}
 .sign svg{width:34px;height:40px;stroke:none}
@@ -50,14 +50,6 @@ nav{gap:6px}.icon{width:39px;height:39px}
 #latest{padding:7px 9px;color:var(--sea);font-size:14px;font-weight:650}
 #when{font-size:17px;font-weight:650;white-space:nowrap}
 #when small{display:block;color:var(--muted);font-size:12px;font-weight:400}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:26px 0;gap:0}
-.stat{padding:0 26px;border-right:1px solid var(--line)}
-.stat:first-child{padding-left:5px}.stat:last-child{border:none;padding-right:5px}
-.row{justify-content:space-between;gap:8px}
-.stat label{display:block;color:var(--muted);font-size:14px;margin-bottom:4px}
-.stat b{font-size:clamp(22px,2.4vw,31px);font-weight:620;line-height:1.2;letter-spacing:-.5px;white-space:nowrap}
-.stat b small{font-size:14px;font-weight:450;margin-left:4px;letter-spacing:0;color:var(--muted)}
-.stat svg{height:33px;width:38%;max-width:108px;color:var(--sea);overflow:visible}
 .journal{--head:52px;grid-column:2;grid-row:1;position:relative;min-height:0;width:clamp(252px,22vw,304px);border-bottom:1px solid var(--line)}
 .journal summary{cursor:pointer;font-size:16px;font-weight:650;display:flex;align-items:center;gap:10px;list-style:none;height:var(--head);padding:0 20px;border-bottom:1px solid var(--line)}
 .journal summary:hover{color:var(--sea);background:var(--pale)}
@@ -87,54 +79,21 @@ nav{gap:6px}.icon{width:39px;height:39px}
   #events button{grid-template-columns:7px 104px minmax(0,1fr);padding:8px 10px;align-items:baseline}
   #events button span{grid-column:3}
 }
-.foot{justify-content:space-between;gap:8px;padding:16px 4px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.foot{justify-content:flex-end;gap:16px;padding:16px 4px;font-size:13px;color:var(--muted)}
 .foot button{padding:4px 0}.foot svg{width:16px}
-.foot #summary{margin-right:auto}.foot a{padding:4px;color:var(--sea);text-underline-offset:3px}
-@media(max-width:850px){.stats{grid-template-columns:1fr 1fr;row-gap:20px}.stat{padding:0 20px}.stat:nth-child(odd){padding-left:4px}.stat:nth-child(even){border:0;padding-right:4px}.bar{gap:12px;padding-inline:16px}.cap{padding:30px 18px 14px}}
+.foot a{padding:4px;color:var(--sea);text-underline-offset:3px}
+@media(max-width:850px){.bar{gap:12px;padding-inline:16px}.cap{padding:30px 18px 14px}}
 @media(max-width:640px){main{width:94vw}header{height:67px}h1{font-size:21px}.sign svg{width:29px}nav{gap:0}.icon{width:35px}.status{font-size:12px;margin-right:5px}.sign small{display:none}
 .islandTime,#days{font-size:12px;top:10px}.islandTime{left:12px;padding:4px 8px;gap:7px}#cycle{padding-left:7px}#days{right:12px;padding:4px 6px}
 #isle{width:142%}.cap{padding:24px 13px 10px}.cap b{font-size:16px;letter-spacing:1px}.cap span{font-size:12px}
 .postcard{border-radius:12px}.bar{display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;padding:11px 14px 12px}.timeline{grid-column:1/-1;grid-row:2}#when{display:flex;gap:9px;align-items:center;font-size:16px}#play{width:34px;height:34px}#latest{padding:3px}
-.stats{margin:21px 0;row-gap:18px}.stat{padding:0 15px}.stat label,.stat b small{font-size:12px}.stat b{font-size:21px}.stat svg{width:28%;height:28px}
 .foot{font-size:12px;flex-wrap:wrap}#events button{font-size:13px;gap:7px;padding:7px 6px}.journal summary{padding-inline:14px;font-size:15px}}
 @media(max-width:460px){.islandTime{display:block}#cycle{padding:0;border:0;display:block}.timeLabels{font-size:11px}}
 @media(max-width:360px){.timeLabels{flex-wrap:wrap}#span{order:1;width:100%;text-align:center}}
-@media(max-width:400px){.stat svg{width:23%}.stat{padding:0 10px}.stat b{font-size:19px}.icon{width:32px}.row{gap:2px}}
-.telemetry{margin:0 0 24px;background:var(--paper);border-radius:16px;padding:22px 25px 18px}
-.toolbar,.tabs,.choices,.metricLine,.reading,.axis,.sectionEnd,.channel{display:flex;align-items:center;gap:9px}
-.toolbar,.metricLine,.axis,.sectionEnd{justify-content:space-between}
-.toolbar{flex-wrap:wrap;gap:13px}
-.tabs{gap:21px}.tabs button{position:relative;font-weight:600;font-size:15px;color:var(--muted);height:36px;border-radius:0}
-.tabs button[aria-pressed=true]{color:var(--sea)}
-.tabs button[aria-pressed=true]:after{content:"";position:absolute;bottom:0;left:0;right:0;height:3px;border-radius:4px;background:var(--sea)}
-.choices{border-radius:9px;padding:3px;gap:1px;background:var(--page)}
-.choices button{font-size:13px;border-radius:7px;padding:5px 12px;color:var(--muted)}
-.choices button[aria-pressed=true]{color:var(--sea);background:var(--paper);box-shadow:0 1px 4px #0a192520;font-weight:650}
-.metricLine{margin:22px 0 11px;flex-wrap:wrap}
-.reading{font-weight:600;gap:14px;align-items:baseline}.reading output{font-weight:650;font-size:24px;letter-spacing:-.4px}
-#extent,.axis,.sectionEnd,.channel{font-size:12px;color:var(--muted)}
-.channel{gap:7px}.channel i{display:block;width:6px;height:6px;border-radius:50%;background:var(--lit)}.channel.warn i{background:var(--gold)}
-.chartBox{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px}
-.vertical{font-size:11px;color:var(--muted);display:flex;flex-direction:column;justify-content:space-between;align-items:end;height:162px;line-height:1}
-.plot{height:152px;margin:5px 0 7px;position:relative;touch-action:pan-y;cursor:crosshair}
-#history{width:100%;height:100%;display:block;color:var(--sea);stroke-width:2;overflow:visible}
-.gridline{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:3 4}
-.cross{position:absolute;inset:0 auto 0 0;border-left:1px dashed var(--sea);pointer-events:none}
-.tooltip{display:block;position:absolute;padding:7px 11px;white-space:nowrap;color:var(--paper);background:var(--ink);border-radius:7px;font-size:13px;line-height:1.7;pointer-events:none;top:2px;left:6px;box-shadow:0 2px 14px #071d2a1a}
+@media(max-width:400px){.icon{width:32px}}
 [hidden]{display:none!important}
-.axis{font-size:11px}
-.tablescroll{overflow:auto;margin-top:18px}
-table{font-size:14px;width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
-td,th{padding:10px 10px;border-bottom:1px solid var(--line);font-weight:400;line-height:1.4}
-th{font-size:12px;color:var(--muted);background:var(--page);border:0}
-td:first-child,th:first-child{text-align:left;padding-left:13px}
-tbody tr{cursor:pointer}tbody tr:hover{background:var(--page)}tbody tr[aria-selected=true]{background:var(--pale);color:var(--sea)}
-td button{font-weight:600;border-radius:4px}td:first-child button:before{content:"";width:5px;height:5px;border-radius:100%;background:var(--line)}tr[aria-selected=true] button:before{background:var(--sea)}
-td:first-child small{color:var(--muted);margin-left:6px;font-weight:400}
-.sectionEnd{margin-top:15px;flex-wrap:wrap}.sectionEnd button{padding:2px 6px;color:var(--sea);font-weight:600;font-size:13px}
 #when{min-width:105px}
-@media(max-width:790px){.telemetry{padding:17px 13px}.tabs{gap:16px}.tabs button{font-size:14px}.choices button{padding:5px 11px}.toolbar{gap:12px}.metricLine{margin-top:16px}.chartBox{gap:8px}.channel{margin-right:3px}.tablescroll{margin-top:13px}td,th{padding:9px 8px}table{font-size:13px}.vertical,.axis{font-size:10px}}
-@media(max-width:600px){.reading{gap:10px}.reading output{font-size:19px}.tabs,.choices{width:100%;justify-content:space-between}.tabs{gap:4px}.choices button{flex:1;padding-inline:2px}.metricLine{gap:5px}.telemetry{padding:14px 11px;border-radius:12px}.tabs button{height:32px}.sectionEnd{gap:6px}.sectionEnd button{padding:2px 0}.tablescroll td:first-child,.tablescroll th:first-child{position:sticky;left:0;background:var(--paper);padding-inline:6px}.tablescroll th:first-child{background:var(--page)}.tablescroll tr[aria-selected=true] td:first-child{background:var(--pale)}td:first-child small{margin-left:3px;font-size:10px}.axis span:nth-child(even){display:none}.vertical{height:138px}.plot{height:128px}.channel{font-size:11px}#when{font-size:15px}}
+@media(max-width:600px){#when{font-size:15px}}
 #isle:focus-visible{outline:3px solid var(--sea);outline-offset:-3px}
 .zoom{display:flex;align-items:center;gap:2px;border-radius:9px;background:var(--page);padding:2px}
 .zoom button{height:31px;width:32px;border-radius:7px;color:var(--sea)}
@@ -740,7 +699,7 @@ html.islandExpanded{overflow:hidden}
   <div class="bar">
     <button id="play" title="播放回放" aria-label="播放回放"><svg class="go" viewBox="0 0 20 20"><path d="M5 3v14l12-7z"/></svg><svg class="pause" viewBox="0 0 20 20"><path d="M4 3h4v14H4zm8 0h4v14h-4z"/></svg></button>
     <div id="when"></div>
-    <div class="timeline"><div class="track"><input id="range" type="range" min="0" max="0" value="0" step="1" aria-label="选择采样时刻"><div id="cueMarks" aria-hidden="true"></div></div><div class="timeLabels"><span id="begin"></span><span id="span"></span><span id="end"></span></div></div>
+    <div class="timeline"><div class="track"><input id="range" type="range" min="0" max="0" value="0" step="1" aria-label="选择观测时刻"><div id="cueMarks" aria-hidden="true"></div></div><div class="timeLabels"><span id="begin"></span><span id="span"></span><span id="end"></span></div></div>
     <select id="replaySpeed" title="回放倍速" aria-label="回放倍速">
       <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option>
     </select>
@@ -853,46 +812,7 @@ html.islandExpanded{overflow:hidden}
     </section>
   </section>
 </section>
-<section class="stats" aria-label="容器与系统实测">
-  <div class="stat"><label>CPU 使用率</label><div class="row"><b id="cpu"></b><svg id="c1" viewBox="0 0 100 32" preserveAspectRatio="none"></svg></div></div>
-  <div class="stat"><label>已用内存</label><div class="row"><b id="mem"></b><svg id="c2" viewBox="0 0 100 32" preserveAspectRatio="none"></svg></div></div>
-  <div class="stat"><label>可用磁盘</label><div class="row"><b id="disk"></b><svg id="c3" viewBox="0 0 100 32" preserveAspectRatio="none"></svg></div></div>
-  <div class="stat"><label>系统一分钟负载</label><div class="row"><b id="load"></b><svg id="c4" viewBox="0 0 100 32" preserveAspectRatio="none"></svg></div></div>
-</section>
-<section class="telemetry" aria-label="容器与系统详细统计">
-  <div class="toolbar">
-    <div class="tabs" id="groups" aria-label="统计分类">
-      <button data-group="0">处理器</button><button data-group="1">内存</button><button data-group="2">磁盘</button><button data-group="3">网络</button><button data-group="4">系统负载</button>
-    </div>
-    <div class="choices" id="windows" aria-label="统计时间范围">
-      <button data-period="60" id="shortWindow">60 秒</button><button data-period="3600">1 小时</button><button data-period="21600">6 小时</button><button data-period="86400">全程</button>
-    </div>
-  </div>
-  <div class="metricLine">
-    <div class="reading"><span id="metricName"></span><output id="reading"></output></div>
-    <div class="channel" id="wire"><i></i><span id="connection"></span></div>
-  </div>
-  <div class="chartBox">
-    <div class="vertical" id="vertical"></div>
-    <div><div class="plot" id="plot">
-      <svg id="history" viewBox="0 0 1000 152" role="img" preserveAspectRatio="none">
-        <path d="M0 0H1000 M0 38H1000 M0 76H1000 M0 114H1000 M0 152H1000" class="gridline"/>
-        <path id="area" fill="currentColor" stroke="none" opacity=".09"/>
-        <path id="curve" vector-effect="non-scaling-stroke"/>
-      </svg>
-      <div class="cross" id="marker" hidden><span class="tooltip" id="tooltip"></span></div>
-    </div><div class="axis" id="axis"></div></div>
-  </div>
-  <div class="tablescroll">
-    <table aria-label="当前统计范围的指标">
-      <thead><tr><th>指标</th><th id="currentLabel">当前</th><th>平均</th><th>最低</th><th>峰值</th><th>峰值时间</th><th>样本数</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-  </div>
-  <div class="sectionEnd"><span id="extent"></span><button id="detailCsv">导出当前区间</button></div>
-</section>
 <div class="foot">
-  <span id="summary"></span>
   <a id="offlineReplay" href="/replay.html" download="world-replay.html" hidden>下载最近 24 小时回放</a>
   <button id="csv"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>导出回放数据</button>
 </div>

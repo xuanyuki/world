@@ -20,9 +20,9 @@ jobs:
         run: |
           docker compose config --quiet
           for file in web/*.js web/realtime/*.js; do node --check "$file"; done
-      - name: Verify resident animation and replay controls
+      - name: Verify resident animation, ornaments and replay controls
         run: |
-          for file in tests/crew_*.cjs; do node "$file"; done
+          for file in tests/*.cjs; do node "$file"; done
       - name: Build image
         run: docker compose build
       - name: Check the bundled runtime, time zone and web assets

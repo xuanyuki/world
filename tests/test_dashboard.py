@@ -63,6 +63,11 @@ class DashboardTest(unittest.TestCase):
             self.assertIn(marker, page)
             self.assertNotIn(b"/*PACKET*/", page)
             self.assertNotIn(b"__TIDE_VIEW__", page)
+            if path != "/logs":
+                for group in (b'class="stats"', b'class="telemetry"', b'id="detailCsv"'):
+                    self.assertNotIn(group, page)
+                for control in (b'id="csv"', b'id="weatherGrid"', b'id="crewReview"'):
+                    self.assertIn(control, page)
         self.assertIn("attachment", r.getheader("Content-Disposition"))
         state = self.fetch("/state.json")
         self.assertEqual(state["start"], self.world.start)

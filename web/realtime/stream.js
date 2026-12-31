@@ -34,9 +34,14 @@ function applyArchiveDelta(base,delta){
   return next;
 }
 function takePoints(rows,method){
-  if(!isRunning() || !rows.length)return;
-  if(recent.length && rows.at(-1)[0]<recent.at(-1)[0])return;
-  recent=rows;transport=method;missed=false;
+  const at=rows.at(-1)?.[0];
+  if(!isRunning() || !Number.isFinite(at) || (pulseAt!=null && at<pulseAt))return;
+  if(method==="SSE" && Date.now()/1000-at<=7){
+    lastMessage=Date.now();
+    clearTimeout(retry);retry=0;
+    stopPolling();
+  }
+  pulseAt=at;transport=method;missed=false;
   if(following)refreshFrame(true);
 }
 function stopPolling(){
@@ -127,14 +132,7 @@ function openStream(){
   });
   stream.addEventListener("pulse",event=>{
     if(stream!==source)return;
-    const rows=JSON.parse(event.data);
-    if(!rows.length || (recent.length && rows.at(-1)[0]<recent.at(-1)[0]))return;
-    if(Date.now()/1000-rows.at(-1)[0]<=7){
-      lastMessage=Date.now();
-      clearTimeout(retry);retry=0;
-      stopPolling();
-    }
-    takePoints(rows,"SSE");
+    takePoints(JSON.parse(event.data),"SSE");
   });
   stream.onerror=()=>{
     if(stream!==source)return;
@@ -142,7 +140,7 @@ function openStream(){
     if(stream.readyState===2&&!retry)retry=setTimeout(openStream,9000);
   };
 }
-initStats();journal();refreshFrame();jumpFromURL();toggleMotion();
+journal();refreshFrame();jumpFromURL();toggleMotion();
 if(isRunning()){
   connect();
   document.addEventListener("visibilitychange",()=>document.hidden?stopStream():connect());

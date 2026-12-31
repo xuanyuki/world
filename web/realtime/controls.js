@@ -33,9 +33,7 @@ byId("theme").onclick = () => {
   root.dataset.mode = root.dataset.mode === "dark" ? "light" : "dark";
 };
 function currentFrame() {
-  const point=latestPoint(), frame=data.frames[index];
-  if(!point)return frame;
-  return [frame[0],...point.slice(1,6),...frame.slice(6)];
+  return data.frames[index];
 }
 function climateAt(minute) {
   const rows = data.climate;
@@ -759,7 +757,7 @@ function prepareIsland(f) {
   syncResidentPanel();
 }
 const smallScreen = matchMedia("(max-width: 850px), (pointer: coarse)");
-let inView = true, paintCost = 0, paintedLink, drift = 0, passageExpiry;
+let inView = true, paintCost = 0, drift = 0, passageExpiry;
 let lightTween = null, recordedWeather;
 function islandPaintClimate(from, to, amount) {
   if (!from || !to || amount >= 1) return to;
@@ -860,7 +858,7 @@ function paint(exact = false, step = 0) {
   if (blend && progress === 1 && !dayBlend) lightTween = null;
   // Only the animation loop supplies a step. Pulses, exports and repaints never move the clouds.
   if (step) {
-    const wind = step * (1 + Math.min(2, (climate?.wind ?? f[1] ?? 0) / 10));
+    const wind = step * (1 + Math.min(2, (climate?.wind ?? 0) / 10));
     windPhase += wind;
     drift += wind * (climate?.direction?.x ?? 1);
   }
@@ -900,7 +898,6 @@ function paint(exact = false, step = 0) {
                lite,drift:reel?reel.drift:drift,lightMinute,skyMinute,faunaMinute,shootingProgress,vessels,passageProgress,priorWeather,weatherBlend,
                dayBlend,priorShow:timedWeather && progress===1 ? undefined : blend?.show,priorClimate});
   }
-  paintedLink = f[5];
   if (lite) paintCost = paintCost * .75 + (performance.now() - now) * .25;
 }
 function toggleMotion(redraw = !moving) {
@@ -956,14 +953,14 @@ function syncTimelineClock() {
   if (document.hidden || whenPageHidden || (reel && !Number.isFinite(reel.tick))) return;
   const minute = data.frames[index][0];
   if (whenLogFrame !== minute) whenLogFrame = null;
-  const point = whenLogFrame == null ? latestPoint() : null;
+  const pulse = whenLogFrame == null && isNow() ? pulseAt : null;
   const now = Date.now();
   // Match the seven-second pulse window. Neither a pulse nor a frame refresh
   // should put the sample's timestamp back over a fresh wall-clock reading.
-  const age = point ? now - point[0] * 1000 : Infinity;
+  const age = pulse != null ? now - pulse * 1000 : Infinity;
   const ticking = !missed && Math.abs(age) <= 7000;
   const second = reel ? Math.floor(data.start)+Math.floor(reel.tick*60/data.speed)
-    : ticking ? Math.floor(now / 1000) : point?.[0] ?? data.start + seconds(minute);
+    : ticking ? Math.floor(now / 1000) : pulse ?? data.start + seconds(minute);
   if (whenSecond !== second) {
     if(ticking && !inView && !reel)syncResidentPanel();
     const label = zoneStamp(second);
@@ -996,34 +993,15 @@ function number(id, v, unit = "") {
     b.append(small);
   }
 }
-function chart(id, field) {
-  const pts = (latestPoint()?recent:data.frames.slice(Math.max(0, index-48), index+1)).filter(row => Number.isFinite(row[field]));
-  const svg = byId(id);
-  svg.replaceChildren();
-  if(pts.length<2 || pts.at(-1)[0]<=pts[0][0]) return;
-  const arr = pts.map(p => p[field]), low = Math.min(...arr), hi = Math.max(...arr);
-  const diff = Math.max(hi-low,[0,.15,4,.03,10][field]);
-  const coords = pts.map((p,i)=>[100*(p[0]-pts[0][0]) / (pts.at(-1)[0]-pts[0][0]), 16 - 25 * (arr[i]-(low+hi)/2) / diff]);
-  const path = coords.map(([x,y],i)=>`${i?"L":"M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-  for (let fill of [true,false]) {
-    const node = document.createElementNS("http://www.w3.org/2000/svg","path");
-    node.setAttribute("d",path+(fill?" L100 32 L0 32 Z":""));
-    node.setAttribute("fill",fill?"currentColor":"none");
-    node.setAttribute("stroke",fill?"none":"currentColor");
-    node.setAttribute("opacity",fill?".12":"1");
-    svg.append(node);
-  }
-}
 function updateStatus() {
   const status = byId("status");
-  const age=recent.length?Date.now()/1000-recent.at(-1)[0]:Infinity;
+  const age=pulseAt!=null?Date.now()/1000-pulseAt:Infinity;
   const stale = isNow() && (missed || age>7);
   status.classList.toggle("warn",stale || ["stopped","low_disk","incomplete"].includes(data.status));
   status.textContent = reel ? (reel.loading?"读档中":reel.error?"读档失败":reel.done?"回放结束":!playing?"已暂停":reel.wait?"等待记录":frozen?"定格回放":"回放中")
-    : !following?"回看中":({completed:"已封存",stopped:"已停止",low_disk:"磁盘不足",incomplete:"采样中断"})[data.status]
-    || (stale ? (recent.length || missed?"等待更新":"正在连接") : !live ? "离线快照" : "实时观测");
-  byId("wire").classList.toggle("warn",stale);
-  text("connection",useShort()?(stale?status.textContent:`${transport} · ${hhmmss(recent.at(-1)[0])}`):"分钟记录");
+    : !following?"回看中":({completed:"已封存",stopped:"已停止",low_disk:"存档空间不足",incomplete:"观测中断"})[data.status]
+    || (stale ? (pulseAt!=null || missed?"等待更新":"正在连接") : !live ? "离线快照" : "实时观测");
+  status.title = isNow() && !stale ? `${transport} · ${hhmmss(pulseAt)}` : "";
 }
 // One island date is four world ticks. Packet frame positions are sparse and
 // may change with each live update. Keep the playhead in absolute tick units.
@@ -1496,7 +1474,7 @@ function leaveReplay(){
   played=0;
   data=pendingPacket;pendingPacket=null;
   index=latestIndex();islandView=null;
-  range.setAttribute("aria-label","选择采样时刻");
+  range.setAttribute("aria-label","选择观测时刻");
   replayLabel();
   journal();
 }
@@ -1543,23 +1521,12 @@ if(byId("peopleBack"))byId("peopleBack").onclick=()=>{
 
 function refreshFrame(pulse = false) {
   if (!pulse) islandDayNav.sync();
-  const f = currentFrame(), m = f[0], point=latestPoint();
-  for(const [id,col] of [["cpu",1],["mem",2],["disk",4],["load",3]]){
-    const value=displayValue(col,f[col]);
-    number(id,value||"—",value?metrics[col][1]:"");
-  }
-  chart("c1",1);chart("c2",2);chart("c3",4);chart("c4",3);
-  const shown=point?point[0]:data.start+seconds(m);
+  const f = currentFrame(), m = f[0];
+  const elapsed=isNow() && pulseAt!=null ? Math.max(0, Math.floor(pulseAt-data.start)) : seconds(m);
   syncTimelineClock();
-  text("span",`已观测 ${span(point?Math.max(0, Math.floor(shown-data.start)):seconds(m))}`);
-  const link=f[5]==null?"网卡状态未知":f[5]?"网卡已连接":"网卡未连接";
-  text("summary",`容器观测 · ${link} · ${data.samples} 个分钟采样点`);
+  text("span",`已观测 ${span(elapsed)}`);
   updateStatus();
-  if (pulse && islandView) {
-    if (useShort()) renderStats();
-    if (!moving && paintedLink !== f[5]) paint();
-    return;
-  }
+  if (pulse && islandView) return;
   const previous = islandView?.minute,previousShow=islandView?.show,previousClimate=islandView?.climate;
   prepareIsland(f);
   markJournal(m);
@@ -1593,7 +1560,6 @@ function refreshFrame(pulse = false) {
   }
   play.disabled=!reel && !data.dailyFrames && latestIndex()===0;
   replayLabel();
-  renderStats();
   paint();
 }
 function dayPicker(){
@@ -1629,7 +1595,7 @@ byId("save").onclick=()=>{
 function replayCSV(){
   const servicesColumns=data.services?.length?["医疗等级","鱼市棚","粮仓附楼","接诊人次","候诊人次","互助工时","新增需求人次","跨岛往来"]:[];
   const townColumns=data.harbor?.length ? ["群岛结算日","山地针叶林","河谷阔叶林","湿地植被","沙丘植被","西礁植被","潮滩生物","日初露滩","鱼群指数","东湾住户","住房","受损房屋","存粮","收粮","渔获","食用","净售出","损耗","钱币","木料","择伐","修复","净建房","出海船数","开市摊数","灾害等级"] : [];
-  const csv=["北京时间,已过秒数,岛上时间,轮次,季节,CPU百分比,已用内存MiB,一分钟负载,剩余磁盘MiB,网卡,树木,海鸥,模拟天气,模拟潮位百分比,花朵,模拟土壤湿度,种子,岛上活动"
+  const csv=["北京时间,已过秒数,岛上时间,轮次,季节,树木,海鸥,模拟天气,模拟潮位百分比,花朵,模拟土壤湿度,种子,岛上活动"
     +",岛历,气温°C,相对湿度%,气压hPa,风速m/s,风力级别,阵风m/s,阵风级别,降水强度mm/h,降水等级,雪形,积雪cm,雹径mm,树种,动物,天象,岛上设施,风向,风向角度,节日,农历,月相,节气"
     +(townColumns.length?","+townColumns.join(","):"")+(servicesColumns.length?","+servicesColumns.join(","):"")];
   for(const f of data.frames){
@@ -1641,7 +1607,7 @@ function replayCSV(){
     const town=townColumns.length && minute%4===0 ? observedHarbor(minute) : null;
     const services=town && observedTownDay(data.services,minute);
     csv.push([stamp(f[0]),seconds(f[0]),zoneStamp(clock),cycle,seasons[season],
-      ...f.slice(1,5),f[5]==null?"":f[5]?"up":"down",f[6],f[7],skyNames[f[8]],...f.slice(9,13),activity,
+      f[6],f[7],skyNames[f[8]],...f.slice(9,13),activity,
       islandDate(minute),c && Number(c.t.toFixed(1)),c?.rh,c?.pressure,c?.wind,c && windGrade(c.wind),c?.gust,c && windGrade(c.gust),
       c?.rate,grade,c && flakeNames[c.flake],c?.snow,c?.hail,flora,fauna,show?.title,structures,
       c?.direction.name,c?.direction.degree,festival?.name,lunar?.label,lunar?.phaseName,term?.name,
