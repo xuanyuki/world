@@ -148,6 +148,10 @@ nav{gap:6px}.icon{width:39px;height:39px}
 .residentLine button{flex:none;white-space:nowrap;font-size:13px;gap:4px;color:var(--sea);padding:5px 6px;margin:-5px 0}
 .residentLine button svg,#stopWatching svg{width:14px;height:14px}
 .residentLine button[aria-pressed=true]{background:var(--pale)}
+#peopleDecisionPanel .related{display:inline-flex;align-items:center;color:var(--sea);padding:3px 0;margin:2px 0;font-size:13px;font-weight:550;min-height:28px}
+#peopleDecisionPanel .related::after{content:" →";margin-left:5px}
+#peopleDecisionPanel .related[hidden]{display:none}
+#precautionEffect{margin-top:8px;color:var(--sea)}
 #stopWatching{pointer-events:auto;color:inherit;background:#09283dbd;font-size:13px;min-height:32px;padding:4px 9px;min-width:0}
 #stopWatching #watchStep{font-size:inherit;overflow:hidden;text-overflow:ellipsis}
 #stopWatching svg{flex:none}
@@ -156,6 +160,7 @@ nav{gap:6px}.icon{width:39px;height:39px}
 }
 @media(max-width:640px){
   .residentLine button{min-height:34px;margin:-4px 0}
+  #peopleDecisionPanel .related{min-height:36px}
 }
 #peopleBack svg,#peopleDecision svg{height:14px;width:14px}
 #outlook{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
@@ -770,15 +775,19 @@ html.islandExpanded{overflow:hidden}
         <div id="peopleRow" hidden><dt>人物</dt><dd><span id="peopleActivity"></span>
           <button type="button" id="peopleBack" hidden aria-label="回看上一次人物活动"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8a7 7 0 1 1 1 6M3 3v5h5m2-2v4l3 2"/></svg>上次活动</button>
           <button type="button" id="peopleDecision" hidden aria-expanded="false" aria-controls="peopleDecisionPanel" aria-label="人物决策">决策<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
-          <select id="crewReview" aria-label="按岛历日期回看双人协作" title="选择一次协作，跟随主手回放当天" hidden></select>
+          <select id="crewReview" aria-label="按岛历日期回看人物活动" title="选择人物活动，跟随当事人回放当天" hidden></select>
           <span id="peopleDecisionPanel" hidden role="group" aria-label="人物行动与依据">
             <span id="peopleHome"></span>
             <span class="residentLine"><span id="keeperChoice"></span><span id="keeperStep" class="step"></span>
               <button type="button" id="keeperFollow" aria-label="跟随守塔人" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M8 1v3m0 8v3M1 8h3m8 0h3"/><circle cx="8" cy="8" r="1"/></svg>跟随</button>
             </span><small id="keeperCondition"></small>
+            <button type="button" class="related" id="keeperRelated" hidden></button>
             <span class="residentLine"><span id="fisherChoice"></span><span id="fisherStep" class="step"></span>
               <button type="button" id="fisherFollow" aria-label="跟随渔民" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M8 1v3m0 8v3M1 8h3m8 0h3"/><circle cx="8" cy="8" r="1"/></svg>跟随</button>
             </span><small id="fisherCondition"></small>
+            <button type="button" class="related" id="fisherRelated" hidden></button>
+            <small id="precautionEffect" hidden></small>
+            <button type="button" class="related" id="precautionBack" hidden></button>
           </span>
         </dd></div>
         <div><dt>树种</dt><dd id="species"></dd></div>

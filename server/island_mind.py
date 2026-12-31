@@ -39,9 +39,33 @@ def _choose(person, context, choices, rng):
     return history, pick
 
 
-def _resolve(m, who, context, choices, rng, catch_chance, exposed):
+def pier_safe(weather, wind, rate):
+    """Local pier work requires better conditions than a sheltered walk."""
+    return wind < 8 and rate < .35 and weather != 4
+
+
+def _learn(person, history, action, count, estimate, reward):
+    # Two virtual prior observations. After 18 trials use a rolling update.
+    estimate += round((1000 * reward - estimate) / min(20, count + 3))
+    history[str(action)] = [min(2**31 - 1, count + 1), estimate]
+    person['repeat'] = min(4, person['repeat'] + 1) if action == person['last'] else 1
+    person['last'] = action
+
+
+def settle_rest(person, pending, rested):
+    """An accepted errand replaces the entire proposed rest, including its reward."""
+    if not rested:
+        person.update(last=-1, repeat=0)
+        return
+    history, count, estimate, energy = pending
+    recovered = min(30, max(0, person["energy"] - energy))
+    _learn(person, history, 0, count, estimate, recovered / 30)
+
+
+def _resolve(m, who, context, choices, rng, catch_chance, exposed, rests):
     person = m[who]
     energy = person['energy']
+    haul = None  # Zero is a recorded fishing trip that returned empty-handed.
     history, (action, reason, load, count, estimate) = _choose(person, context, choices, rng)
     if not action:
         recovered = min(100-energy, rng.randint(18, 30))
@@ -63,16 +87,14 @@ def _resolve(m, who, context, choices, rng, catch_chance, exposed):
             m[task] -= improvement
             reward = min(1, improvement / 40)
         reward = max(0, reward - .12 * spent / 25)
-    # Two virtual prior observations. After 18 trials use a rolling update,
-    # so a character can change its mind as the island evolves.
-    estimate += round((1000 * reward - estimate) / min(20, count + 3))
-    history[str(action)] = [min(2**31 - 1, count + 1), estimate]
-    person['repeat'] = min(4, person['repeat'] + 1) if action == person['last'] else 1
-    person['last'] = action
-    return action, reason, energy, load, count
+    if not action and rests is not None:
+        rests[who] = history, count, estimate, energy
+    else:
+        _learn(person, history, action, count, estimate, reward)
+    return (action, reason, energy, load, count), haul
 
 
-def decide_people(a, rng, k, hour, tide):
+def decide_people(a, rng, k, hour, tide, *, record_catch=False, rests=None):
     """Choose one action per person at an observed date opening and settle it once."""
     if k % 4:
         raise ValueError('Island decisions require an opening sample')
@@ -118,7 +140,7 @@ def decide_people(a, rng, k, hour, tide):
             hunger = 100 - m['stores']
             fisher.append((5, -.8 + .016*hunger + .35*peak + tide*.005 - .006*m['net'],
                            9 if peak else 10 if tide >= 60 else 11, hunger))
-        if calm or (wind < 8 and rate < .35 and weather != 4):
+        if calm or pier_safe(weather, wind, rate):
             if m['net'] >= 10:
                 fisher.append((6, -.95 + .025*m['net'] - .55*(not calm), 12, m['net']))
             if m['rope'] >= 16:
@@ -130,9 +152,13 @@ def decide_people(a, rng, k, hour, tide):
     # Separate blocked, dark, clear-night, exposed and calm decisions.
     sky = 0 if not safe else 1 if clear_night else 2 if not day else 3 if not calm else 4
     catch = min(.94, .26 + .0045*tide + .21*peak + .13*(1 - m['net']/100))
-    left = _resolve(m, 'keeper', sky*2 + (snow >= .12), keeper, rng, catch, not calm)
-    right = _resolve(m, 'fisher', sky*4 + 2*peak + (tide >= 60), fisher, rng, catch, not calm)
+    left, _ = _resolve(m, 'keeper', sky*2 + (snow >= .12), keeper, rng, catch, not calm, rests)
+    stock_before = m['stores']
+    right, haul = _resolve(m, 'fisher', sky*4 + 2*peak + (tide >= 60), fisher, rng, catch, not calm, rests)
     trips = [_trip(who, NAMES[choice[0]], k, rng)
              for who, choice in (('keeper', left), ('fisher', right)) if choice[0]]
+    if record_catch and haul is not None:
+        # The fisher's outing is last. The raw catch can exceed the space left.
+        trips[-1].update(haul=haul, stockBefore=stock_before, stockAfter=m['stores'])
     # Interleaved role columns: action, reason, starting energy, relevant need, prior trials.
     return trips, [k, *(n for pair in zip(left, right) for n in pair)]

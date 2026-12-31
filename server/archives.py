@@ -57,9 +57,13 @@ def combined(today, prior, days):
         p[key]=list({(e['at'],e.get('kind')):e for e in prior.get(key,[])+today.get(key,[])
                      if e['until']>cutoff}.values())
     if 'peopleFrom' in today:
-        p['people'] = [e for e in prior.get('people',[]) if e['until']>cutoff] + today['people']
+        p['people'] = [e for e in prior.get('people',[]) if e['until']>cutoff
+                       or 'prep' in e and e['prep']['forTick']+4>cutoff] + today['people']
     if 'mindFrom' in today:
         p['decisions'] = [r for r in prior.get('decisions',[]) if r[0]+4>cutoff] + today['decisions']
+    for key in ('meals', 'routines', 'prepResults'):
+        if key in today:
+            p[key] = [r for r in prior.get(key,[]) if r[0]+4>cutoff] + today[key]
     if 'harborFrom' in today:
         p['harbor'] = [r for r in prior.get('harbor',[]) if r[0]+4>cutoff] + today['harbor']
     if 'servicesFrom' in today:

@@ -7,6 +7,13 @@ MARKET, FAMILY, CLINIC, SUPPLY, POOLS, GREET = range(6)
 PLACES = ('灯塔岛', '东湾镇', '西礁')
 PEOPLE = ('守塔人', '渔民', '东湾镇民')
 PURPOSES = ('赶集', '探亲', '就诊', '采购补给', '观察潮池', '走访故友')
+STORE_POINTS = 6
+CARGO = {MARKET: 1, SUPPLY: 2}
+
+
+def transferable(row, stores):
+    """Whole rations the island can receive after reserving 12 days for the town."""
+    return max(0, min(row[12] - 12 * row[9], (100 - stores) // STORE_POINTS))
 
 
 def _safe(row, frame, climate):
@@ -42,7 +49,8 @@ def _note(visit, care=1):
 
 
 def advance(previous, row, frame, climate, seed, *, people=(), decision=None,
-            festival=None, storm=False, closed=False, hour=None, clinic_open=False):
+            festival=None, storm=False, closed=False, hour=None, clinic_open=False,
+            stores=None):
     """Return (new life substate, six-integer visit or None, note or None)."""
     if len(row) != 26 or type(row[0]) is not int or row[0] < 0 or row[0] % 4:
         raise ValueError('expected a 26-column harbor opening')
@@ -75,13 +83,18 @@ def advance(previous, row, frame, climate, seed, *, people=(), decision=None,
     reef = calm and tide <= 50 and row[7] >= 2 and climate[6] < 8
     routes = []
     if row[9] > 0:
+        # Older volumes allowed either errand regardless of the two accounts.
+        capacity = CARGO[SUPPLY] if stores is None else transferable(row, stores)
         social = [(FAMILY, 4)] + ([(GREET, 12)] if festival else [])
         if free:
-            routes.append((LOCAL, LIGHT, social + ([(SUPPLY, 3)] if haul >= 3 else [])))
+            deliver = haul >= 3 and capacity >= CARGO[SUPPLY]
+            routes.append((LOCAL, LIGHT, social + ([(SUPPLY, 3)] if deliver else [])))
         for who in free:
             errands = social.copy()
-            if row[24] > 0:
-                errands += [(MARKET, 2 + min(haul, 6)), (SUPPLY, 6 if season == 3 else 3)]
+            if row[24] > 0 and capacity >= CARGO[MARKET]:
+                errands.append((MARKET, 2 + min(haul, 6)))
+                if capacity >= CARGO[SUPPLY]:
+                    errands.append((SUPPLY, 6 if season == 3 else 3))
             if clinic_open:
                 errands.append((CLINIC, 1))
             routes.append((who, EAST, errands))

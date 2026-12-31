@@ -48,22 +48,25 @@ class Runtime:
                 epoch_ms = round((time.time() if now is None else now) * 1000)
                 db.execute("INSERT INTO progress VALUES (1, ?, -1)", (epoch_ms,))
                 db.execute("INSERT INTO seeds VALUES (0, ?)", (_json(initial_life()),))
-            if version in (0, 1):
+            if version in (0, 1, 2):
                 # Never replay previously committed decisions under new rules.
                 # A seal may already be durable while its rollover transaction
                 # is still pending. In that case protect the entire sealed day.
                 tick, = db.execute("SELECT tick FROM progress WHERE id=1").fetchone()
-                crew_from = (tick // 4 + 1) * 4
+                activate_at = (tick // 4 + 1) * 4
                 day = max(0, tick // DAY)
                 if (self._daily / f"{day:06d}.json.gz").exists():
-                    crew_from = (day + 1) * DAY
-                db.execute("ALTER TABLE progress ADD COLUMN crew_from INTEGER NOT NULL DEFAULT 0")
-                db.execute("UPDATE progress SET crew_from=? WHERE id=1", (crew_from,))
-                db.execute("PRAGMA user_version = 2")
-            elif version != 2:
+                    activate_at = (day + 1) * DAY
+                if version < 2:
+                    db.execute("ALTER TABLE progress ADD COLUMN crew_from INTEGER NOT NULL DEFAULT 0")
+                    db.execute("UPDATE progress SET crew_from=? WHERE id=1", (activate_at,))
+                db.execute("ALTER TABLE progress ADD COLUMN catch_from INTEGER NOT NULL DEFAULT 0")
+                db.execute("UPDATE progress SET catch_from=? WHERE id=1", (activate_at,))
+                db.execute("PRAGMA user_version = 3")
+            elif version != 3:
                 raise ValueError("无法读取此版本的世界数据库")
-            self._epoch_ms, self.crew_from = db.execute(
-                "SELECT epoch_ms, crew_from FROM progress WHERE id=1"
+            self._epoch_ms, self.crew_from, self.catch_from = db.execute(
+                "SELECT epoch_ms, crew_from, catch_from FROM progress WHERE id=1"
             ).fetchone()
             self.start = self._epoch_ms / 1000
 
@@ -73,7 +76,8 @@ class Runtime:
         tick, = self._db.execute("SELECT tick FROM progress WHERE id=1").fetchone()
         day = max(0, tick // DAY)
         seed, = self._db.execute("SELECT payload FROM seeds WHERE day=?", (day,)).fetchone()
-        world = World(self.start, day, json.loads(seed), crew_from=self.crew_from)
+        world = World(self.start, day, json.loads(seed),
+                      crew_from=self.crew_from, catch_from=self.catch_from)
         rows = self._db.execute(
             "SELECT payload FROM samples WHERE minute BETWEEN ? AND ? ORDER BY minute",
             (day * DAY // SPEED, tick // SPEED),
@@ -122,7 +126,7 @@ class Runtime:
         if world.current is not None:
             # Each sampled minute supplies six ten-second ticks. Finish that
             # sample, leaving unsampled whole minutes empty across downtime.
-            world.advance(world.current, target)
+            world.advance(world.current, target, publish=True)
         if row is None:
             return
         day = target // DAY
@@ -131,10 +135,11 @@ class Runtime:
                 self._seal()
             seed = dict(world.life, entropy=secrets.randbits(64))
             self._db.execute("INSERT INTO seeds VALUES (?, ?)", (day, _json(seed)))
-            self._world = world = World(self.start, day, seed, crew_from=self.crew_from)
+            self._world = world = World(self.start, day, seed,
+                                        crew_from=self.crew_from, catch_from=self.catch_from)
             self._minutes = []
         self._db.execute("INSERT INTO samples VALUES (?, ?)", (row["minute"], _json(row)))
-        world.advance(row, target)
+        world.advance(row, target, publish=True)
         self._minutes.append(minute(row))
 
     def step(self, now: float, sampler) -> dict:

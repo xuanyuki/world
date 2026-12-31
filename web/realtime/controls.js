@@ -152,6 +152,109 @@ const crewTeamJobs={
   pairRope:{title:"合力加固船缆",tasks:["帮忙牵缆","系稳小船"],need:"系缆需求"},
   pairSnow:{title:"合力清雪",tasks:["铲雪开路","清扫路面"],need:"小路积雪"}
 };
+const prepJobs={
+  prepRope:{kind:"fisher",task:"加固船缆",risk:"gale"},
+  prepNet:{kind:"fisher",task:"收起晾网",risk:"precip"},
+  prepSnow:{kind:"keeper",task:"备好雪铲和防滑砂",risk:"snow"},
+  prepShutter:{kind:"keeper",task:"合上防风板",risk:"gale"}
+};
+const prepRisks={gale:"强阵风",precip:"降水",snow:"积雪增加"};
+function weatherPreparation(p){
+  const job=prepJobs[p.action],b=p.prep;
+  if(job && job.kind===p.kind && b?.risk===job.risk && b.at===p.at && b.forTick===p.at+4 &&
+     Number.isInteger(b.chance) && b.chance>=0 && b.chance<=100)return job;
+}
+function preparedYesterday(minute,climate){
+  const k=minute-minute%4;
+  if(climate?.k!==k)return;
+  // A volume can start with a pending precaution from the previous one.
+  // At the far edge of the rolling window a second rollover can remove
+  // both the departure and its carry marker while retaining the result.
+  const action=data.carriedPrep?.forTick===k?data.carriedPrep.action:precautionOutcome(k)?.[1];
+  if(action)return {action,prep:{forTick:k},gust:climate.gust};
+  const people=data.people;
+  if(!people?.length)return;
+  for(let i=islandPeopleIndex(people,k-4);i<people.length && people[i].at===k-4;i++){
+    if(weatherPreparation(people[i]))return {...people[i],gust:climate.gust};
+  }
+}
+function prepForecast(b){
+  return `${prepRisks[b.risk]}概率 ${b.chance}%`;
+}
+// A past outing keeps its original forecast. Verify it only against that
+// date's own observations, never the current bulletin or a nearby day.
+function hasDateEnd(k){
+  if(k%6!==4 || !data.minutes?.length)return true;
+  const minute=(k+2)/6;
+  const pos=islandRecordIndex(data.minutes,data.start+60*(minute+1)-.005);
+  return pos>=0 && data.minutes[pos][0]>=data.start+60*minute-.005;
+}
+const accountLabels={energy:"体力",stores:"食物储备",road:"小路积雪",tower:"巡检需求",
+  net:"渔网磨损",rope:"系缆需求",watch:"瞭望需求"};
+function accountChange(key,before,after){
+  return accountLabels[key] && Number.isFinite(before) && Number.isFinite(after) ?
+    `${accountLabels[key]} ${before}% → ${after}%`:"";
+}
+function precautionOutcome(k){
+  const results=data.prepResults;
+  if(!results?.length)return;
+  const row=results[islandRecordIndex(results,k)];
+  return row?.[0]===k?row:undefined;
+}
+function outcomeSummary(row){
+  const [,action,value,before,after]=row;
+  const what={prepRope:"rope",prepNet:"net",prepShutter:"energy",prepSnow:"road"}[action];
+  let observed,hit;
+  if(action==="prepSnow"){
+    hit=value>=.1;
+    observed=hit?`积雪净增 ${Number(value.toFixed(2))} cm`:"积雪净增不足 0.1 cm";
+  }else if(action==="prepNet"){
+    hit=value>0;
+    observed=hit?`观测到降水 ${value} mm/h`:"未见降水";
+  }else{
+    hit=value>=13.9;
+    observed=hit?`实测强阵风 ${value} m/s`:`未见强阵风，阵风 ${value} m/s`;
+  }
+  const effect=!hit?"未触发防护":before===after?"无需额外防护":accountChange(what,before,after);
+  return `${observed} · ${effect}`;
+}
+function prepObservation(b){
+  const rows=data.climate,k=b.forTick;
+  if(data.prepResults){
+    const result=precautionOutcome(k);
+    if(result && prepJobs[result[1]]?.risk===b.risk)return "次日"+outcomeSummary(result);
+    if(lastTick(data)<k+3)return data.status==="completed" && k>=8640*(data.day+1)
+      ?"结果记录在下一卷":"待次日观测";
+    return "次日观测不完整，未结算";
+  }
+  if(!rows?.length || !data.frames?.length || lastTick(data)<k)return "";
+  const i=islandRecordIndex(rows,k),day=rows[i],next=rows[i+1];
+  if(day?.[0]!==k)return "";
+  // The next opening records the settled snow depth. A missing date or a
+  // live partial reading cannot establish a net change or rule out rain.
+  const complete=next?.[0]===k+4 && lastTick(data)>=k+4 && hasDateEnd(k);
+  if(b.risk==="snow"){
+    if(!complete || !Number.isFinite(day[9]) || !Number.isFinite(next[9]))return "";
+    const gain=Number((next[9]-day[9]).toFixed(5));
+    return gain>=.1?`次日积雪净增 ${Number(gain.toFixed(2))} cm`:"次日积雪净增不足 0.1 cm";
+  }
+  if(b.risk==="precip" && Number.isFinite(day[5])){
+    return day[5]>0?"次日观测到降水":complete?"次日未见降水":"";
+  }
+  if(b.risk==="gale" && Number.isFinite(day[6])){
+    return day[6]>=13.9?`次日实测强阵风 ${day[6]} m/s`:complete?"次日未见强阵风":"";
+  }
+  return "";
+}
+// A missing catch is an older record. Zero means the fisher returned empty.
+function recordedFishing(p){
+  return p.kind==="fisher" && p.action==="fish" && Number.isInteger(p.haul) && p.haul>=0 &&
+    Number.isInteger(p.stockBefore) && p.stockBefore>=0 && p.stockBefore<=100 &&
+    p.stockAfter===Math.min(100,p.stockBefore+p.haul);
+}
+function fishingResult(p){
+  return !p.haul?"空竿":p.stockBefore===100?"钓到鱼，储备已满":"钓到鱼";
+}
 function islandDecision(minute, outings) {
   const rows=data.decisions;
   if(!(minute>=data.mindFrom) || !rows?.length)return null;
@@ -163,16 +266,24 @@ function islandDecision(minute, outings) {
   outings??=islandActivities(minute);
   function resident(i) {
     const id=row[i], action=decisionActions[id], energy=row[i+4], amount=row[i+6];
-    const team=outings.find(p=>p.kind===crewRoles[i-1] && crewTeamJobs[p.action]);
-    if(team){
-      const job=crewTeamJobs[team.action];
-      const change=`体力 ${energy}% → ${energy-team.cost}%`;
-      const result=`协作前后，${job.need} ${team.need}% → ${team.need-team.gain}%`;
-      return {action:team.action,energy,task:job.tasks[i-1],load:team.lead?`${change} · ${result}`:change};
+    const trip=outings.find(p=>p.kind===crewRoles[i-1]);
+    if(trip && weatherPreparation(trip)){
+      const b=trip.prep,forecast=`${islandDate(b.forTick)}预报，${prepForecast(b)}`;
+      const change=`体力 ${energy}% → ${energy-trip.cost}%`;
+      return {action:trip.action,energy,task:prepJobs[trip.action].task,
+        load:[change,forecast,prepObservation(b)].filter(Boolean).join(" · ")};
+    }
+    if(trip && crewTeamJobs[trip.action]){
+      const job=crewTeamJobs[trip.action];
+      const change=`体力 ${energy}% → ${energy-trip.cost}%`;
+      const result=`协作前后，${job.need} ${trip.need}% → ${trip.need-trip.gain}%`;
+      return {action:trip.action,energy,task:job.tasks[i-1],load:trip.lead?`${change} · ${result}`:change};
     }
     const topic=[i===1?"巡检需求":"渔网磨损","巡检需求","瞭望需求","巡检需求",
       "小路积雪","储备缺口","渔网磨损","系缆需求"][id];
-    const load=id===5 ? `食物储备 ${100-amount}%` : `${topic} ${amount}%`;
+    const catchRecord=i===2 && id===5 && outings.find(recordedFishing);
+    const load=catchRecord ? `${fishingResult(catchRecord)} · 食物储备 ${catchRecord.stockBefore}% → ${catchRecord.stockAfter}%` :
+      id===5 ? `食物储备 ${100-amount}%` : `${topic} ${amount}%`;
     return {action,reason:decisionReasons[row[i+2]],energy,load,learned:row[i+8]};
   }
   return {keeper:resident(1),fisher:resident(2),
@@ -181,7 +292,10 @@ function islandDecision(minute, outings) {
 function outingTitle(person) {
   const job=crewTeamJobs[person.action];
   if(job)return person.lead?"守塔人和渔民"+job.title:"";
+  const prep=weatherPreparation(person);
+  if(prep)return `${tripRoles[crewRoles.indexOf(person.kind)]}${prep.task} · 明日${prepForecast(person.prep)}`;
   if(person.action==="greet")return person.kind==="keeper"?"守塔人和渔民在林边碰面":"";
+  if(recordedFishing(person))return "渔民垂钓 · "+fishingResult(person);
   return ({inspect:"守塔人巡检",lamp:"守塔人提灯夜巡",look:"守塔人瞭望",fish:"渔民垂钓",net:"渔民补网",sweep:"守塔人扫雪",moor:"渔民检查缆绳"})[person.action];
 }
 function observedTownDay(rows,k) {
@@ -197,16 +311,76 @@ function tripTitle(trip) {
   const action=["赶集","探亲","就诊",from?"送补给":"采购补给","观察潮池","节日走访"][why];
   return `${tripRoles[who]}乘船到${tripPlaces[to]}${action}`;
 }
-function activityTitle(trip,people){
-  return [tripTitle(trip),...people.map(outingTitle)].filter(Boolean).join("、");
+function fishMealTitle(cook){
+  return cook ? tripRoles[crewRoles.indexOf(cook)]+"煮鱼汤" : "";
+}
+function activityTitle(trip,people,cook){
+  return [tripTitle(trip),...people.map(outingTitle),fishMealTitle(cook)].filter(Boolean).join("、");
 }
 // The daily work ledger remains authoritative. Small gestures, conversations
 // and downtime are sampled from the opening record, never the current frame.
 // New worlds have resident records from the first island morning.
 const residentLifeFrom=0;
 const cabinLabels={sleep:"熄灯入睡",nap:"在屋里小憩",shelter:"关窗避风",read:"在窗边写值班记录",
-  mend:"在屋里整理渔线",tea:"在窗边喝茶",meal:"在灶边做饭",porch:"在门前歇脚"};
+  mend:"在屋里整理渔线",tea:"在窗边喝茶",meal:"在灶边做饭",fishMeal:"在灶边煮鱼汤",porch:"在门前歇脚"};
 const crewRoles=["keeper","fisher"];
+function recordedRoutine(k){
+  const rows=data.routines;
+  if(!rows?.length)return;
+  const row=rows[islandRecordIndex(rows,k)];
+  if(row?.[0]===k)return row;
+}
+function routineSummary(entry,energy){
+  if(!entry)return "";
+  const [,end,key,before,after]=entry;
+  const energyChange=accountChange("energy",energy,end);
+  const effect=key==="energy"?`途中恢复 ${after-before} 点体力`:accountChange(key,before,after);
+  return [energyChange,effect].filter(Boolean).join(" · ");
+}
+function routineTitle(entry,id,trip){
+  const task=entry[0],name=tripRoles[id];
+  if(task==="visit")return tripTitle(trip);
+  if(task==="host")return name+"到栈桥迎接镇民";
+  const label=prepJobs[task]?.task??crewTeamJobs[task]?.tasks[id]??
+    (task==="greet"?"林边碰面":task==="fishMeal"?"准备鱼汤":cabinLabels[task]);
+  return label?name+" · "+label:outingTitle({action:task,kind:crewRoles[id]});
+}
+function hasRelatedDate(k){
+  if(!Number.isSafeInteger(k) || k<0 || k%4)return false;
+  const home=dateHome(),day=k/4;
+  for(const packet of new Set([data,home])){
+    if(!includesDate(packet,day))continue;
+    const pos=islandRecordIndex(packet.frames,k/packet.speed);
+    if(pos>=0 && frameTick(pos,packet)===k)return true;
+    if(firstTick(packet)<=k)return false;
+  }
+  if(!onlineDates())return false;
+  const [low,high]=dateBounds(),volume=Math.floor(k/8640);
+  return day>=low && day<=high && (home.days?.includes(volume) ||
+    volume===Math.floor((home.observedThrough??lastTick(home))/8640) && volume!==home.day);
+}
+function relatedDay(button,k,id,label){
+  const el=byId(button);
+  if(!el)return;
+  el.hidden=!label || !hasRelatedDate(k);
+  el.textContent=el.hidden?"":`${label} · ${islandDate(k)}`;
+  el.onclick=el.hidden?null:()=>{
+    linkedResident=id;
+    replayDates(k/4,k/4,{place:"main",focus:true});
+  };
+}
+function showPrecautionResult(k){
+  const el=byId("precautionEffect");
+  if(!el)return;
+  const record=k!=null && precautionOutcome(k);
+  const action=record?.[1] || (k!=null && preparedYesterday(k,climateAt(k))?.action);
+  const job=prepJobs[action];
+  el.hidden=!job;
+  if(!job){el.textContent="";return}
+  const result=record?outcomeSummary(record):lastTick(data)<k+3?"等待今日观测结束":"观测不完整，未结算";
+  el.textContent=`昨日${job.task} · ${result}`;
+  relatedDay("precautionBack",k-4,crewRoles.indexOf(job.kind),"回看准备");
+}
 function tripDuty(trip,id){
   if(!trip)return "";
   if(trip[3]===id)return "traveler";
@@ -230,12 +404,12 @@ function idleTogether(open){
   const {row}=open;
   return row[1]===0 && row[2]===0 && row[3]===3 && row[4]===3 && open.fair;
 }
-function shoreMeeting(open){
+function shoreMeeting(open,recorded=false){
   if(!idleTogether(open) || open.climate.t < -8 || open.climate.t > 34 ||
      open.climate.snow>=3 || Math.min(open.row[5],open.row[6])<55)return "";
   const {k,seed,tide,festival}=open;
   const draw=islandHash(seed,k,0x516c6966)/4294967296;
-  if(draw>=(festival ? .72 : .42))return "";
+  if(!recorded && draw>=(festival ? .72 : .42))return "";
   if(festival)return `${festival.name}相约问好`;
   if(tide>=70)return "聊聊涨潮后的泊船处";
   if(tide<=30)return "一起看退潮的礁滩";
@@ -256,56 +430,74 @@ function cabinActivity(open,id,token){
 }
 function dailyResidentLife(minute,people,services,trip){
   const k=minute-minute%4, open=residentOpening(k);
-  // The 24-hour window can clip the opening frame but retain both routes.
-  // Replay the recorded pair without guessing any missing indoor schedules.
-  if(!open && !trip && services && people.length===2 &&
-      people[0].action===people[1].action && crewTeamJobs[people[0].action])
-    return {k,rooms:[null,null],outings:people.map(p=>({...p,life:true})),quiet:""};
-  if(!open || !services)return;
-  const {seed,row}=open, home=Number(habitatAt(minute)?.builds.hut!=null);
+  if(!services || !data.habitat)return;
+  const routine=recordedRoutine(k);
+  const cook=!trip && typeof fishMealAt==="function" && fishMealAt(k);
+  // A clipped day can retain recorded work and meals. Do not infer missing
+  // walks, indoor schedules or town activities from a later frame.
+  if(!open && !cook && !routine){
+    const pair=!trip && people.length===2 && people[0].action===people[1].action && crewTeamJobs[people[0].action];
+    if(!pair && !people.some(recordedFishing) && !people.some(weatherPreparation))return;
+  }
+  const seed=data.habitat.seed, home=Number(habitatAt(minute)?.builds.hut!=null);
   const tokens=crewRoles.map((_,id)=>islandHash(seed,k,0x43414230+id)||1);
-  const chat=!trip && !people.length && shoreMeeting(open);
+  const chat=!cook && !trip && !people.length && (routine ?
+    routine[1][0]==="greet" && (open && shoreMeeting(open,true) || "交换海况消息") : open && shoreMeeting(open));
   const outings=chat?crewRoles.map((kind,id)=>({kind,home:id?0:home,seed:tokens[id],
     action:"greet",at:k,until:k+4,life:true})):people.map(p=>({...p,life:true}));
   const rooms=crewRoles.map((kind,id)=>{
-    if(tripDuty(trip,id) || row[1+id] || outings.some(p=>p.kind===kind))return null;
-    return {kind,home:id?0:home,task:cabinActivity(open,id,tokens[id]),seed:tokens[id]};
+    if(!open && !routine && kind!==cook)return null;
+    if(tripDuty(trip,id) || open?.row[1+id] || outings.some(p=>p.kind===kind))return null;
+    const task=routine?.[id+1][0] ?? (kind===cook?"fishMeal":cabinActivity(open,id,tokens[id]));
+    return cabinLabels[task]?{kind,home:id?0:home,task,seed:tokens[id]}:null;
   });
-  if(rooms.every(Boolean) && !trip && idleTogether(open) && open.climate.t>=1 &&
+  if(!routine && !cook && rooms.every(Boolean) && !trip && idleTogether(open) && open.climate.t>=1 &&
       open.climate.t<33 && open.climate.snow<1 && tokens[0]%5<3)rooms[tokens[1]&1].task="porch";
-  if(rooms[0]?.task==="meal" && rooms[1]?.task==="meal" && !home)
-    rooms[tokens[1]&1].task="tea";
-  const harbor=typeof observedHarbor==="function"?observedHarbor(k):null;
+  if(!routine && !home && rooms.every(r=>r?.task==="meal" || r?.task==="fishMeal")){
+    const other=cook?rooms.find(r=>r.task==="meal"):rooms[tokens[1]&1];
+    other.task="tea";
+  }
+  const harbor=open && typeof observedHarbor==="function"?observedHarbor(k):null;
   const town=harbor && planEastLife({...open,row:harbor,services,trip});
   const quiet=rooms[0]?.task===rooms[1]?.task && rooms[0]?"两人"+cabinLabels[rooms[0].task]:
     rooms.map((p,id)=>p?tripRoles[id]+cabinLabels[p.task]:"").filter(Boolean).join("、");
-  return {k,rooms,outings,chat,town,quiet};
+  return {k,rooms,outings,chat,town,quiet,cook,routine};
 }
 function previousActivity(minute){
   const start=minute-minute%4;
   const previous=data.people?.[islandPeopleIndex(data.people,start)-1];
   const trip=data.visits?.length && data.visits[islandRecordIndex(data.visits,start-1)];
-  const sailing=trip && (!previous || trip[0]>=previous.at) ? trip : null;
-  const at=sailing?.[0]??previous?.at;
+  const meal=data.meals?.length && data.meals[islandRecordIndex(data.meals,start-1)];
+  const at=Math.max(trip?.[0]??-1,previous?.at??-1,meal?.[0]??-1);
+  const sailing=trip?.[0]===at?trip:null;
   // A walk on a rest day is not a paid outing or a new journal entry.
   if(start>residentLifeFrom && data.decisions?.length){
     for(let i=islandRecordIndex(data.decisions,start-1);i>=0;i--){
       const r=data.decisions[i],k=r[0];
-      if(k<residentLifeFrom || k<=(at??-1))break;
+      if(k<residentLifeFrom || k<=at)break;
       if(r[3]!==3 || r[4]!==3)continue;
+      const record=recordedRoutine(k);
+      if(record){
+        if(record[1][0]==="greet")return {at:k,title:"守塔人和渔民在林边碰面",place:"main"};
+        continue;
+      }
       const open=residentOpening(k);
       if(open && shoreMeeting(open) && observedTownDay(data.services,k))
         return {at:k,title:"守塔人和渔民在林边碰面",place:"main"};
     }
   }
-  if(at!=null)return {at,title:activityTitle(sailing,islandActivities(at,sailing)),place:sailing?"all":"main"};
+  if(at>=0){
+    const cook=meal?.[0]===at && crewRoles[meal[1]];
+    return {at,title:activityTitle(sailing,islandActivities(at,sailing),cook),place:sailing?"all":"main"};
+  }
 }
 function islandState(f, includeRemovals = true, tick) {
   const moment = islandMoment(tick==null ? f[0] : tick/data.speed, data.start, data.speed);
   const {minute} = moment, habitat = habitatAt(minute), climate = climateAt(minute);
   const removed = includeRemovals ? recentRemovals(minute, habitat) : [];
   const active = event => event.at <= minute && minute < event.until;
-  const animals = data.animals?.filter(active) ?? [];
+  const hour = (data.start/3600+8+minute/60)%24;
+  const animals = visibleIslandAnimals(data.animals,minute,hour,f[8],climate,data);
   const vessels = data.vessels?.filter(active) ?? [];
   const show = visibleSkyEvent(data.shows?.find(active),f[8],minute);
   const calendar=data.calendar;
@@ -322,7 +514,7 @@ function islandState(f, includeRemovals = true, tick) {
   const life=dailyResidentLife(minute,recorded,services,trip);
   const people=life?.outings??recorded;
   return {...moment, climate, habitat, removed, animals, vessels, show, festival, lunar, term, calendar, grade, flora, fauna,
-    trip,services,people,life};
+    trip,services,people,life,precaution:preparedYesterday(minute,climate)};
 }
 function speciesList(id, value) {
   const node=byId(id), names=value || "无";
@@ -338,7 +530,11 @@ function updatePeopleDecision(minute, visible, life) {
   const toggle = byId('peopleDecision'), panel = byId('peopleDecisionPanel');
   if (!toggle || !panel) return;
   const decision = visible && typeof islandDecision === 'function' && islandDecision(minute,life?.outings);
+  const k=minute-minute%4;
+  relatedDay("precautionBack");
+  showPrecautionResult(decision?k:null);
   for(const role of crewRoles){
+    relatedDay(role+"Related");
     const follow=byId(role+"Follow");
     if(follow)follow.hidden=!life;
     if(!life && byId(role+"Step"))text(role+"Step","");
@@ -370,25 +566,52 @@ function updatePeopleDecision(minute, visible, life) {
   }
   toggle.hidden = false;
   if(byId("peopleHome"))text("peopleHome",decision.home || "");
-  for (const role of ['keeper', 'fisher']) {
-    const trip=observedTownDay(data.visits,minute),id=Number(role==="fisher");
+  const trip=observedTownDay(data.visits,minute);
+  for (const [id,role] of crewRoles.entries()) {
+    const person=decision[role],entry=life?.routine?.[id+1];
+    const settled=routineSummary(entry,person.energy);
+    const outing=life?.outings?.find(p=>p.kind===role);
     if(tripDuty(trip,id)){
       text(role+'Choice',trip[3]===id?tripTitle(trip):tripRoles[id]+"到栈桥迎接镇民");
-      text(role+'Condition',`出发前体力 ${decision[role].energy}% · ${!life || trip[3]===id?"当日往返":"留岛接待"}`);
+      const duty=trip[3]===id?"当日往返":"留岛接待";
+      text(role+'Condition',`${settled||`出发前体力 ${person.energy}%`} · ${duty}`);
       continue;
     }
-    const person = decision[role];
     if(person.task){
       text(role+"Choice",tripRoles[id]+" · "+person.task);
-      text(role+"Condition",person.load);
+      let details=person.load;
+      if(outing && weatherPreparation(outing)){
+        relatedDay(role+"Related",outing.prep.forTick,id,"查看次日");
+        if(entry)details=[settled,`${islandDate(outing.prep.forTick)}预报，${prepForecast(outing.prep)}`,
+          prepObservation(outing.prep)].filter(Boolean).join(" · ");
+      }else if(entry){
+        details=settled+(outing?.lead && outing.need!==entry[3]?` · 其中协作减少 ${outing.gain} 点`:"");
+      }
+      text(role+"Condition",details);
       continue;
     }
-    const room=life?.rooms[id];
-    const title = person.action === 'rest' ? tripRoles[id]+'休息' : outingTitle(person);
-    text(role + 'Choice', life?.chat?tripRoles[id]+" · 林边碰面":
+    const room=life?.rooms?.[id];
+    if(room?.task==="fishMeal" || entry?.[0]==="fishMeal"){
+      const meal=data.meals?.[islandRecordIndex(data.meals,k)];
+      const source=meal?.[0]===k && meal[1]===id?meal[2]:undefined;
+      text(role+"Choice",tripRoles[id]+" · 准备鱼汤");
+      text(role+"Condition",(settled||`体力 ${person.energy}%`)+(source!=null?` · 用的是${islandDate(source)}的渔获`:""));
+      relatedDay(role+"Related",source,1,"回看垂钓");
+      continue;
+    }
+    const fishing=outing && recordedFishing(outing);
+    if(fishing && outing.haul){
+      const meal=data.meals?.find(row=>row[2]===k);
+      if(meal)relatedDay(role+"Related",meal[0],meal[1],"回看煮鱼汤");
+    }
+    const title = person.action === 'rest' ? tripRoles[id]+'休息' : outingTitle({...person,kind:role});
+    text(role + 'Choice', entry?routineTitle(entry,id,trip)+(entry[0]==="greet"?"":" · "+person.reason):
+      life?.chat?tripRoles[id]+" · 林边碰面":
       (room?tripRoles[id]:title) + ' · ' + person.reason);
     const attempts=Number.isInteger(person.learned) ? `同类情形下已选 ${person.learned} 次` : "";
-    text(role + 'Condition', ['体力 ' + person.energy + '%', person.load,attempts].filter(Boolean).join(' · '));
+    const details=entry?(fishing?[accountChange("energy",person.energy,entry[1]),person.load]:[settled]):
+      ['体力 ' + person.energy + '%',person.load];
+    text(role + 'Condition', [...details,entry?.[0]==="greet"?"":attempts].filter(Boolean).join(' · '));
   }
 }
 // A single optional camera lock. It only changes this tab's viewport.
@@ -401,7 +624,7 @@ function followLinkedResident(){
   if(linkedResident<0 || !islandCamera || reel?.loading)return;
   const id=linkedResident;
   linkedResident=-1;
-  if(!reel?.error && islandView?.life && activePlace==="main")toggleResident(id);
+  if(!reel?.error && islandView?.life && activePlace==="main" && watchedPerson!==id)toggleResident(id);
 }
 function releaseResident(){
   if(watchedPerson<0)return;
@@ -433,6 +656,7 @@ const sailSteps={approach:"走向栈桥",board:"登船",outbound:"乘船出发",
 const welcomeSteps={approach:"沿小路去接船",welcome:"挥手迎接",farewell:"挥手送别",home:"送客后回家"};
 const visitSteps=["挑选果蔬","握手叙旧","核对诊单","交接补给","俯身看潮池","挥手送祝福"];
 function cabinStep(room,seconds){
+  if(room.task==="fishMeal" && seconds>26)return "盛起热鱼汤";
   if(room.task==="porch"){
     const t=Math.min(seconds,40-seconds);
     if(t<4)return seconds<20?"推门出屋":"回到屋里";
@@ -458,7 +682,7 @@ function residentExchange(tide,seconds){
     const hill=host===0 && habitat.builds.hut!=null, home=Number(hill);
     const shift=islandLayout(habitat.seed).huts[home].shift;
     options.hostDoor=[(hill?369:284)+shift,hill?161:163];
-    options.residentDock=life.outings.some(p=>p.kind==="fisher" && ["net","fish","moor"].includes(p.action));
+    options.residentDock=life.outings.some(p=>p.kind==="fisher" && ["net","fish","moor","prepNet","prepRope"].includes(p.action));
   }
   const at=reel?.tick??life.k+seconds*data.speed/60;
   return {options,state:IslandExchange.locate(trip,at,options)};
@@ -497,6 +721,8 @@ function residentPoses(tide,seconds,exchange,snow,follow){
       x-=12;y+=5;
       label=seconds<20?"准备出门":"回到家中";
     }
+    const p=life.outings[job];
+    if(seconds<2 && p && weatherPreparation(p))label=`明日${prepForecast(p.prep)}`;
     set(role+"Step",label);
     if(follow && watchedPerson===i){
       islandCamera.watch(x,y);
@@ -645,7 +871,7 @@ function updateIslandReadings(f, state) {
     peopleRow.hidden=!(minute>=data.peopleFrom);
     updatePeopleDecision(minute, !peopleRow.hidden, state.life);
     if(!peopleRow.hidden){
-      text("peopleActivity",activityTitle(state.trip,active) || state.life?.quiet || "无人外出");
+      text("peopleActivity",activityTitle(state.trip,active,state.life?.cook) || state.life?.quiet || "无人外出");
       const back=byId("peopleBack");
       const previous=previousActivity(minute);
       back.hidden=!previous || previous.at<Math.round(data.frames[0][0]*data.speed);
@@ -892,6 +1118,7 @@ function paint(exact = false, step = 0) {
     paintIsland(scene, frame, data.start, visualTime, data.speed, windTime, habitat,
               {place,harbor:islandView.harbor,camera:islandView.harbor && typeof islandCamera!=="undefined" && islandCamera?.view,
                crewPoses,rooms:life?.rooms,townLife:life?.town,lifeSeconds:outingSeconds,riverSeconds,
+               precaution:islandView.precaution,
                climate,show,animals,removed,people,outingSeconds,impact:animatedImpact(),still:!moving,replayTick:reel?.tick,
                calendar:islandView.calendar,lunar:islandView.lunar,festival:islandView.festival,
                trip,services,exchange,exchangeTick:islandView.exchangeTick,
@@ -1252,6 +1479,7 @@ function showReplay(r,force=false){
 }
 function replayFailure(r,message){
   if(r!==reel)return;
+  linkedResident=-1;
   r.loading=false;r.error=message;
   setPlaying(false);
 }
@@ -1287,20 +1515,24 @@ function locateDay(r,day,offset=0,focus=false){
   const begin=frameTick(first)-a;
   // A four-tick island date straddles a six-tick sample every third day.
   // The service deliberately omits unsampled minutes while stopped.
-  let until=4;
-  if(!partial && a%6===4 && data.minutes?.length){
-    const minute=(a+2)/6;
-    const pos=islandRecordIndex(data.minutes,data.start+60*(minute+1)-.005);
-    if(pos<0 || data.minutes[pos][0]<data.start+60*minute-.005)until=2;
-  }
+  const until=!partial && !hasDateEnd(a)?2:4;
   Object.assign(r,{day,first,end,notes,partial,until,incomplete:begin>0||until<4,
     wait:false,loading:false,error:"",last:performance.now()});
   r.offset=Math.min(frozen?offset:Math.max(begin,offset),replayLimit(r));
   if(r.cue!=null){
     const at=notes.filter(([k])=>k===r.cue);
     const found=at.find(([,body])=>body===r.note)??at.find(([,body])=>placeForNote(body)===r.place)??at[0];
-    r.note=found?.[1]??data.shows?.find(e=>e.at<=r.cue && r.cue<e.until)?.title;
+    // Most work and meals do not create journal notes. Preserve a verified
+    // selection even when an unrelated event shares its opening tick.
+    if(typeof crewReviewNote==="function" && crewReviewNote(r.cue,r.note))r.place="main";
+    else r.note=found?.[1]??data.shows?.find(e=>e.at<=r.cue && r.cue<e.until)?.title;
     if(!r.place)r.place=placeForNote(r.note);
+    if(focus && linkedResident<0 && r.place==="main" && r.note?.startsWith("人物 · ")){
+      const person=islandActivities(r.cue).find(p=>p.lead ||
+        (weatherPreparation(p) && r.note.startsWith("人物 · 明日")) ||
+        (recordedFishing(p) && r.note.includes("满载而归")));
+      if(person)linkedResident=crewRoles.indexOf(person.kind);
+    }
     if(r.place==="all" && (!(a>=data.harborFrom) ||
        !(observedTownDay(data.visits,r.cue) || data.vessels?.some(v=>v.at===r.cue))))r.place="main";
   }
@@ -1504,7 +1736,6 @@ if(byId("cueJump"))byId("cueJump").onclick=()=>{
 };
 byId("latest").onclick=()=>{
   if(!live && onlineDates()){location.assign("/");return}
-  if(isRunning())period=60;
   const home=dateHome();
   seek(home.frames.length-1,false,true);
   if(onlineDates() && typeof history!=="undefined" && location.search){
@@ -1593,11 +1824,20 @@ byId("save").onclick=()=>{
   download(c.toDataURL("image/png"),`潮汐岛_${fileStamp(data.frames[index][0])}.png`);
 };
 function replayCSV(){
+  const routineColumns=data.routines?.length?["守塔人实际行动","守塔人体力与结果","渔民实际行动","渔民体力与结果",
+    "东湾镇转出粮食份数","昨日准备","今日防护结果"]:[];
+  const prepColumns=data.people?.some(weatherPreparation)?
+    ["天气准备","准备消耗体力%","预报目标岛历","预报项目","预报概率%","次日实测"]:[];
+  const fishingColumns=Number.isFinite(data.catchFrom) || data.meals?.length || data.people?.some(recordedFishing) ?
+    ["垂钓结果","垂钓前食物储备%","垂钓后食物储备%","鱼汤掌勺","鱼获来源岛历"]: [];
   const servicesColumns=data.services?.length?["医疗等级","鱼市棚","粮仓附楼","接诊人次","候诊人次","互助工时","新增需求人次","跨岛往来"]:[];
   const townColumns=data.harbor?.length ? ["群岛结算日","山地针叶林","河谷阔叶林","湿地植被","沙丘植被","西礁植被","潮滩生物","日初露滩","鱼群指数","东湾住户","住房","受损房屋","存粮","收粮","渔获","食用","净售出","损耗","钱币","木料","择伐","修复","净建房","出海船数","开市摊数","灾害等级"] : [];
   const csv=["北京时间,已过秒数,岛上时间,轮次,季节,树木,海鸥,模拟天气,模拟潮位百分比,花朵,模拟土壤湿度,种子,岛上活动"
     +",岛历,气温°C,相对湿度%,气压hPa,风速m/s,风力级别,阵风m/s,阵风级别,降水强度mm/h,降水等级,雪形,积雪cm,雹径mm,树种,动物,天象,岛上设施,风向,风向角度,节日,农历,月相,节气"
-    +(townColumns.length?","+townColumns.join(","):"")+(servicesColumns.length?","+servicesColumns.join(","):"")];
+    +(townColumns.length?","+townColumns.join(","):"")+(servicesColumns.length?","+servicesColumns.join(","):"")
+    +(routineColumns.length?","+routineColumns.join(","):"")
+    +(prepColumns.length?","+prepColumns.join(","):"")
+    +(fishingColumns.length?","+fishingColumns.join(","):"")];
   for(const f of data.frames){
     // The CSV uses the inventory but has no removal animation.
     const {minute,clock,cycle,season,climate:c,grade,flora,fauna,show,habitat,festival,vessels,lunar,term,people}=islandState(f, false);
@@ -1606,13 +1846,29 @@ function replayCSV(){
     // Include each daily ledger only once, even when a day has many readings.
     const town=townColumns.length && minute%4===0 ? observedHarbor(minute) : null;
     const services=town && observedTownDay(data.services,minute);
+    const prep=minute%4===0 && people.find(weatherPreparation);
+    const fishing=minute%4===0 && people.find(recordedFishing);
+    const meal=minute%4===0 && data.meals?.[islandRecordIndex(data.meals,minute)];
+    const soup=meal?.[0]===minute;
+    const routine=minute%4===0 && recordedRoutine(minute);
+    const decision=routine && observedTownDay(data.decisions,minute);
+    const result=minute%4===0 && precautionOutcome(minute);
+    const duties=routine?crewRoles.flatMap((_,id)=>[
+      routineTitle(routine[id+1],id,observedTownDay(data.visits,minute)),
+      routineSummary(routine[id+1],decision?.[5+id])]):["","","",""];
     csv.push([stamp(f[0]),seconds(f[0]),zoneStamp(clock),cycle,seasons[season],
       f[6],f[7],skyNames[f[8]],...f.slice(9,13),activity,
       islandDate(minute),c && Number(c.t.toFixed(1)),c?.rh,c?.pressure,c?.wind,c && windGrade(c.wind),c?.gust,c && windGrade(c.gust),
       c?.rate,grade,c && flakeNames[c.flake],c?.snow,c?.hail,flora,fauna,show?.title,structures,
       c?.direction.name,c?.direction.degree,festival?.name,lunar?.label,lunar?.phaseName,term?.name,
       ...(town?[islandDate(minute),...town.slice(1)]:townColumns.map(()=>"")),
-      ...(services?[...services.slice(1),tripTitle(observedTownDay(data.visits,minute))]:servicesColumns.map(()=>""))].join(","));
+      ...(services?[...services.slice(1),tripTitle(observedTownDay(data.visits,minute))]:servicesColumns.map(()=>"")),
+      ...(routineColumns.length?[...duties,routine?townTransferPortions(routine):"",
+        result?prepJobs[result[1]].task:"",result?outcomeSummary(result):""]:[]),
+      ...(prep?[prepJobs[prep.action].task,prep.cost,islandDate(prep.prep.forTick),prepRisks[prep.prep.risk],
+        prep.prep.chance,prepObservation(prep.prep)]:prepColumns.map(()=>"")),
+      ...(fishingColumns.length?[fishing?fishingResult(fishing):"",fishing?.stockBefore,fishing?.stockAfter,
+        soup?tripRoles[meal[1]]:"",soup?islandDate(meal[2]):""]:[])].join(","));
   }
   return "\uFEFF"+csv.join("\r\n");
 }

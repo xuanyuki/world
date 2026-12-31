@@ -46,6 +46,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(len(first["minutes"][0]), 21)
         self.assertEqual(first["frames"][0][1:6], first["minutes"][0][1:6])
         self.assertEqual(first["start"], START)
+        self.assertEqual((first["crewFrom"], first["catchFrom"]), (0, 0))
         self.assertIsNone(first["avg"])
         self.assertIsNone(first["maxMem"])
         self.assertIs(first, self.run_until(9.9))
@@ -128,33 +129,73 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.run_until(86400)["day"], 1)
         self.assertEqual(archive.read_bytes(), saved)
 
-    def start_v1_volume(self):
-        # Reproduce the old progress schema and keep crew rules out of day zero.
+    def start_legacy_volume(self, version):
+        # Recreate the saved schema and suppress rules absent in that release.
         with self.runtime._db as db:
-            db.execute("ALTER TABLE progress DROP COLUMN crew_from")
-            db.execute("PRAGMA user_version = 1")
-        self.runtime._world.crew_from = DAY
-        return self.run_until(0)
+            db.execute("ALTER TABLE progress DROP COLUMN catch_from")
+            self.runtime._world.catch_from = DAY
+            if version == 1:
+                db.execute("ALTER TABLE progress DROP COLUMN crew_from")
+                db.execute("PRAGMA user_version = 1")
+                self.runtime._world.crew_from = DAY
+            else:
+                db.execute("UPDATE progress SET crew_from=4 WHERE id=1")
+                db.execute("PRAGMA user_version = 2")
+                self.runtime._world.crew_from = 4
+        self.run_until(0)
 
-    def test_v1_open_volume_activates_crew_on_next_island_date(self):
-        self.start_v1_volume()
+    def test_v1_open_volume_activates_both_rules_on_next_island_date(self):
+        self.start_legacy_volume(1)
         before = self.run_until(4 * STEP)
         self.assertNotIn("crewFrom", before)
+        self.assertNotIn("catchFrom", before)
         self.runtime.close()
         self.open_world()
         self.assertEqual(self.run_until(4 * STEP), before)
         self.assertEqual(self.sampler.samples, [START])
-        self.assertNotIn("crewFrom", self.run_until(7 * STEP))
-        self.assertEqual(self.run_until(8 * STEP)["crewFrom"], 8)
+        pending = self.run_until(7 * STEP)
+        self.assertNotIn("crewFrom", pending)
+        self.assertNotIn("catchFrom", pending)
+        active = self.run_until(8 * STEP)
+        self.assertEqual((active["crewFrom"], active["catchFrom"]), (8, 8))
         later = self.run_until(12 * STEP)
         self.runtime.close()
         self.open_world()
-        self.assertEqual(self.runtime._db.execute("PRAGMA user_version").fetchone(), (2,))
-        self.assertEqual(self.runtime.crew_from, 8)
+        self.assertEqual(self.runtime._db.execute("PRAGMA user_version").fetchone(), (3,))
         self.assertEqual(self.run_until(12 * STEP), later)
 
+    def test_v2_upgrade_keeps_crew_and_replays_across_catch_boundary(self):
+        self.start_legacy_volume(2)
+        before = self.run_until(6 * STEP)
+        self.assertEqual(before["crewFrom"], 4)
+        self.assertNotIn("catchFrom", before)
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(self.runtime._db.execute("PRAGMA user_version").fetchone(), (3,))
+        self.assertEqual((self.runtime.crew_from, self.runtime.catch_from), (4, 8))
+        self.assertEqual(self.run_until(6 * STEP), before)
+        pending = self.run_until(7 * STEP)
+        self.assertNotIn("catchFrom", pending)
+        self.assertNotIn("meals", pending)
+        active = self.run_until(8 * STEP)
+        self.assertEqual((active["crewFrom"], active["catchFrom"]), (4, 8))
+        self.assertIn("meals", active)
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(self.run_until(8 * STEP), active)
+        self.assertEqual(self.sampler.samples, [START, START + 6 * STEP])
+        following = self.run_until(DAY * STEP)
+        self.assertEqual((following["crewFrom"], following["catchFrom"]), (4, 8))
+
     def test_v1_published_volume_survives_interrupted_rollover(self):
-        self.start_v1_volume()
+        self.start_legacy_volume(1)
+        self.check_interrupted_upgrade(DAY)
+
+    def test_v2_published_volume_survives_interrupted_rollover(self):
+        self.start_legacy_volume(2)
+        self.check_interrupted_upgrade(4)
+
+    def check_interrupted_upgrade(self, crew_from):
         seal = self.runtime._seal
 
         def interrupt_after_seal():
@@ -168,12 +209,18 @@ class RuntimeTest(unittest.TestCase):
         saved = archive.read_bytes()
         closed = json.loads(gzip.decompress(saved))
         self.assertEqual(closed["status"], "completed")
-        self.assertNotIn("crewFrom", closed)
+        self.assertNotIn("catchFrom", closed)
+        self.assertNotIn("meals", closed)
+        if crew_from == DAY:
+            self.assertNotIn("crewFrom", closed)
+        else:
+            self.assertEqual(closed["crewFrom"], crew_from)
         self.runtime.close()
         self.open_world()
-        self.assertEqual(self.runtime.crew_from, DAY)
+        self.assertEqual((self.runtime.crew_from, self.runtime.catch_from), (crew_from, DAY))
         current = self.run_until(DAY * STEP)
-        self.assertEqual((current["day"], current["crewFrom"]), (1, DAY))
+        self.assertEqual((current["day"], current["crewFrom"], current["catchFrom"]),
+                         (1, crew_from, DAY))
         self.assertEqual(archive.read_bytes(), saved)
 
     def test_full_day_live_and_replayed_packets_match(self):

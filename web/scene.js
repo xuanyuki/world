@@ -1189,14 +1189,28 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
     for(let j=0;j<4;j++)rect(x-6+j*4,y-2-(phase*.85+j*1.67)%5,1,1,spray);
     c.globalAlpha=1;
   }
+  // A prepared site survives its worker's return, including on a day with
+  // no outings. Draw it behind today's hands, tools and arriving visitors.
+  const ready=context.precaution, target=ready?.prep?.forTick;
+  const tick=context.replayTick??minute;
+  const site=Number.isInteger(target) && tick>=target && tick<target+4 ? ready.action : null;
+  if(site){
+    const keeper=context.rooms?.[0];
+    const occupied=keeper?.home===0 && !["sleep","nap","porch","shelter"].includes(keeper.task);
+    const open=site==="prepShutter" && (occupied || !((ready.gust??climate?.gust)>=13.9));
+    paintPreparationSite(landscape,site,null,open?0:40);
+  }
   let pierSeconds;
   if(poses){
     if(poses.length===2 && poses[0]?.grip && poses[1]?.grip){
       const [a,b]=poses;
-      paintCrewGear(landscape,a.kind==="fisher"?a:b,a.kind==="keeper"?a:b);
+      paintCrewGear(landscape,a.kind==="fisher"?a:b,a.kind==="keeper"?a:b,site==="prepRope");
     }
     for(let i=0;i<poses.length;i++){
       const person=poses[i], outing=people[i];
+      // The drying rack is visible before pickup. Knots, closed shutters
+      // and staged tools remain at the work site during the walk home.
+      if(outing.action?.startsWith("prep"))paintPreparationSite(landscape,outing.action,person,seconds);
       if(!person)continue;
       const fisher=person.kind==="fisher";
       const nightPatrol=outing.action==="lamp";
@@ -1747,13 +1761,17 @@ function islandPersonPose(record, elapsed, layout, waterLine, withRoad = false) 
     const hill = record.home === 1, fisher = kind === "fisher";
     const shift = layout?.huts?.[record.home]?.shift;
     if (!Number.isFinite(shift)) return null;
-    const life = record.life === true, greet = life && action === "greet";
+    // A clipped replay may retain the catch but lose the opening frame.
+    const fishing = fisher && action==="fish" && Number.isInteger(record.haul) && record.haul>=0;
+    const atHut = action==="prepShutter" || action==="prepSnow";
+    const atPier = action==="prepRope" || action==="prepNet";
+    const life = record.life === true || fishing || atHut || atPier, greet = life && action === "greet";
     const clearing = life && action === "pairSnow";
     const pier = life && (action === "pairNet" || action === "pairRope");
     const pair = clearing || pier;
     if (fisher) {
-      if (hill || (!pair && !greet && !["fish", "net", "moor"].includes(action))) return null;
-    } else if (kind !== "keeper" || (!pair && !greet && !["inspect", "lamp", "look", "sweep"].includes(action))) return null;
+      if (hill || (!pair && !greet && !atPier && !["fish", "net", "moor"].includes(action))) return null;
+    } else if (kind !== "keeper" || (!pair && !greet && !atHut && !["inspect", "lamp", "look", "sweep"].includes(action))) return null;
 
     // The person headed to the far end leaves the shared doorway first.
     const delay = clearing ? (fisher ? 3.4 : 0) : !hill && !fisher ? 1.8 : 0, time = t - delay;
@@ -1777,6 +1795,7 @@ function islandPersonPose(record, elapsed, layout, waterLine, withRoad = false) 
         // Both workers stand between posts on the same row of planks.
         const target = action === "pairNet" ? (fisher ? 159 : 177) + spot % 3 :
           action === "pairRope" ? (fisher ? 134 : 151) + spot % 2 :
+          action === "prepRope" ? 142 : action === "prepNet" ? 169 :
           action === "moor" ? 134 + spot % 2 : action === "fish" ? 140 + spot % 6 :
           [159,160,161,162,168,169,170,171,177,178,179,180,185][spot % 13];
         path.push([213, 168.45], [199, 172], [target, 172]);
@@ -1784,6 +1803,14 @@ function islandPersonPose(record, elapsed, layout, waterLine, withRoad = false) 
         const stop = 205 + spot % 8;
         path.push([213, 168.45], [stop, 168.55 + (212 - stop) * .2]);
       }
+    } else if (atHut) {
+      // The pier house always exists, even when construction or a storm
+      // changes the keeper's address between departure and return.
+      const hut = 296 + layout.huts[0]?.shift;
+      if (!Number.isFinite(hut)) return null;
+      if (hill) path.push(slope,turn);
+      if (action==="prepShutter") path.push([hut-4,166],[hut-2,164]);
+      else path.push([hut+10,165]);
     } else if (action === "sweep" || clearing) {
       const stop = clearing ? (fisher ? 300 : 315) + spot % 3 : 299 + spot % 13;
       if (hill) path.push(slope, turn);
@@ -1833,7 +1860,9 @@ function islandPersonPose(record, elapsed, layout, waterLine, withRoad = false) 
       pose.stage = !working ? (homeward ? 4 : 0) :
         greet && (progress < 0 || progress > 1) ? (homeward ? 6 : 5) :
         progress < .22 ? 1 : progress < .78 ? 2 : 3;
+      if(fishing)pose.haul=record.haul;
       if (working && pair) pose.grip = crewGrip(pose);
+      if (working && (atHut || atPier)) pose.preparing = preparationMotion(pose);
     }
     if (fisher && !greet && !clearing) {
       // Start the egret's flight four pixels before the first plank. Even the
@@ -1926,6 +1955,10 @@ const islandWorkSteps = {
   fish:["带竿去栈桥","抛线入水","等鱼上钩","提竿收线","收竿回家"],
   net:["带网去栈桥","展开渔网","穿针补网","卷起渔网","带网回家"],
   moor:["去查看船缆","查看绳结","拉紧船缆","打结固定","沿栈桥回家"],
+  prepRope:["带备用缆去栈桥","放开缆圈","绕桩加一道缆","拉紧双结","沿栈桥回家"],
+  prepNet:["去栈桥收网","解下晾网","拢起网衣","捆好浮子和渔网","抱着网回家"],
+  prepSnow:["带雪铲去屋旁","把雪铲靠稳","码放防滑砂袋","扎紧袋口","沿小路回家"],
+  prepShutter:["去检查木屋窗户","松开窗钩","合上防风板","扣紧窗闩","沿小路回家"],
   greet:["去林边碰面","挥手招呼","聊聊海况","挥手道别","沿小路回家","在路边等候","看看海面"]
 };
 const crewWorkSteps = {
@@ -1943,7 +1976,151 @@ const crewWorkSteps = {
   }
 };
 function islandWorkStep(pose) {
+  if(pose?.job==="fish" && pose.haul!=null){
+    if(pose.stage===4)return pose.haul?"提着鱼篓回家":"空篓回家";
+    if(pose.stage===3)return pose.haul?(pose.progress<.91?"提竿钓起鱼":"把鱼放进篓里"):"空竿收线";
+    if(pose.haul && pose.progress>=.68)return "鱼咬钩了";
+  }
   return (islandWorkSteps[pose?.job] ?? crewWorkSteps[pose?.job]?.[pose?.kind])?.[pose?.stage] || "";
+}
+
+// The tool and the hand share these local coordinates (forward, upwards).
+// Seeking anywhere in the day must reconstruct both sides of the handoff.
+function preparationMotion({job,progress:p,seconds,seed}){
+  const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+  const start=ease(p/.22), finish=ease((p-.78)/.22), fold=ease((p-.22)/.56);
+  const beat=Math.round(Math.sin(seconds*3.2+(seed&31))*start*(1-finish));
+  if(job==="prepRope"){
+    const u=3+Math.round(Math.cos(4*Math.PI*fold)*start*(1-finish));
+    return {u,h:4+beat,fold};
+  }
+  if(job==="prepNet")return {u:4,h:8-Math.round(fold*3)+(p>.78?beat:0),fold};
+  if(job==="prepShutter"){
+    const u=3+Math.round(2*fold);
+    return {u,h:8+beat+Math.round(2*(1-start)),fold};
+  }
+  // Lift the upper bag off the ground and set it on the stockpile.
+  const lift=Math.round(3*fold+2*Math.sin(Math.PI*fold));
+  return {u:3+Math.round(3*fold),h:p<.22?6-Math.round(3*start):3+lift+beat,fold,lift};
+}
+
+function paintPreparationSite({rect,line,light,ink,lite,layout},job,pose,seconds){
+  const p=pose?.progress??Number(seconds>=20), motion=pose?.preparing;
+  const wood=light("#a35c3a","#69454c"), metal=light("#adc9dc","#799ab7");
+  if(job==="prepNet"){
+    const mesh=light("#d0efdf","#94bdbe"), cork=light("#ff7741","#c95143");
+    // The two uprights stay on the pier. The net gathers towards the
+    // fisher, then travels home as a small bundle under the near arm.
+    for(const x of [156,165]){
+      rect(x,164,1,6,wood);rect(x,164,1,1,metal);
+    }
+    if(p>=1)return;
+    const left=156+Math.round(6*(motion?.fold??0)), top=173-(motion?.h??8);
+    const height=left<161?5:3;
+    rect(left,top,166-left,1,ink);
+    for(let x=165;x>=left;x--){
+      if((165-x)%4===0)rect(x-1,top-1,2,2,cork);
+      for(let i=1;i<=height;i++){
+        if((x+i)%4===0 || (x-i)%4===0)rect(x,top+i,1,1,mesh);
+      }
+      if(!lite && x%2===0)rect(x,top+height,1,1,ink);
+    }
+    if(p>.82)rect(163,top,1,height+1,cork);
+  }else if(job==="prepRope" && p>0){
+    const cord=light("#ffbf6f","#dc9258");
+    const sag=Math.round(3*(1-(motion?.fold??1)));
+    line(129,171,133,170+sag,cord);line(133,170+sag,138,170,cord);
+    if(motion)line(138,170,142-motion.u,174-motion.h,cord);
+    if(p>.25)rect(136,171,5,1,cord);
+    if(p>.55)rect(136,173,5,1,cord);
+    if(p>.8){
+      rect(138,171,1,3,wood);rect(139,170,1,3,cord);rect(138,172,1,1,metal);
+    }
+  }else if(job==="prepShutter"){
+    const left=297+layout.huts[0].shift, w=Math.round(2*(motion?.fold??p));
+    for(const x of [left-2+w,left+5-w]){
+      rect(x,153,2,6,wood);rect(x,154,2,1,ink);rect(x,157,2,1,ink);
+    }
+    if(w===2)rect(left+2,153,1,6,ink);
+    if(p>.8){
+      rect(left+1,156,3,1,metal);rect(left+2,155,1,1,ink);
+    }
+  }else if(job==="prepSnow"){
+    const x=306+layout.huts[0].shift, floor=165;
+    const sand=light("#dfa862","#af7e51"), tie=light("#f05a3e","#ae4837");
+    if(p>0){
+      const raise=Math.round(2*Math.max(0,1-p/.22));
+      // Lean the handle against the jamb, clear of the occupied right pane.
+      const handle=x+3+Math.round(4*Math.min(1,p/.22));
+      line(handle,floor-10-raise,x+5,floor-2-raise,wood);
+      rect(handle-1,floor-10-raise,3,1,tie);
+      rect(x+4,floor-2-raise,3,3,ink);rect(x+4,floor-2-raise,3,2,metal);
+    }
+    function sack(u,h){
+      rect(x+u,floor-h-2,5,3,wood);rect(x+u+1,floor-h-2,3,2,sand);
+      rect(x+u+2,floor-h-3,1,1,tie);
+    }
+    sack(7,0);
+    sack(2+Math.round(4*(motion?.fold??p)),motion?.lift??3*p);
+    if(p>.82)rect(x+7,floor-6,3,1,tie);
+  }
+}
+
+// Sample the line, fish and creel from the same clock as the fisher. The
+// recorded catch is authoritative even when the pantry had no space left.
+function paintFishingGear({rect,line,light,ink},person,rise){
+  const {x,y,stage,progress,seconds,haul}=person;
+  const walking=stage===0 || stage===4, full=haul>0 && progress>=.97;
+  const bx=x-5, by=y-(walking?1+rise:0);
+  const wicker=light("#dd9b48","#b16d43"), rim=light("#ffcf77","#d59556");
+  if(walking){
+    line(x-1,by-6,bx+1,by-5,ink);
+    rect(bx+1,by-5,1,1,light("#ffdaad","#c78b70"));
+  }
+  line(bx-2,by-3,bx,by-5,ink);
+  line(bx,by-5,bx+2,by-3,ink);
+  rect(bx-2,by-3,5,4,ink);rect(bx-1,by-2,3,2,wicker);
+  rect(bx,by-2,1,1,rim);rect(bx-2,by-3,5,1,rim);
+  if(full){
+    const flip=Number(Math.sin(seconds*6)>.45);
+    rect(bx-1,by-4,3,1,light("#b6f7ff","#80c3dd"));
+    rect(bx-2,by-5-flip,1,2,light("#389aba","#377499"));
+  }
+}
+
+function paintHookedFish({rect,line,light,ink,lite},person,hookX,water,glint,tipX,tipY){
+  const {progress:p,x,y,seconds}=person;
+  const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+  const rise=ease((p-.78)/.13), drop=ease((p-.91)/.06);
+  const bob=Math.round(Math.sin(seconds*16));
+  const fx=Math.round(hookX+(x-6-hookX)*rise+drop)+Math.round(bob*rise*(1-drop));
+  const fy=Math.round(water+(y-11-water)*rise+7*drop);
+  const dip=p<.78?Math.round(2*Math.sin(Math.PI*(p-.68)/.1)):0;
+  line(tipX,tipY+1,fx,fy,glint);
+  if(!rise){
+    rect(fx,fy-2+dip,1,3-dip,light("#e94832","#ad3543"));
+  }else{
+    rect(Math.round((tipX+fx)/2),Math.round((tipY+fy)/2),1,1,light("#e94832","#ad3543"));
+  }
+  if(p<.87){
+    const swell=(p-.68)/.19, r=1+Math.round(swell*5);
+    rect(hookX-r,water,2,1,glint);rect(hookX+r-1,water,2,1,glint);
+    if(!lite)rect(hookX-1,water+1,3,1,glint);
+    if(p>=.78){
+      const height=Math.round(4*Math.sin(Math.PI*(p-.78)/.09));
+      rect(hookX-r+1,water-height,1,1,glint);
+      rect(hookX+r-1,water-height-1,1,1,glint);
+    }
+  }
+  if(p<.78)return;
+  const fin=light("#389aba","#377499"), belly=light("#b6f7ff","#80c3dd");
+  // Hide the tail under the surface and, later, behind the basket rim.
+  const limit=drop?y-3:water+1;
+  rect(fx-1,fy,3,1,drop>.8?belly:ink);
+  if(fy+1<limit){rect(fx-1,fy+1,3,1,belly);rect(fx,fy+1,1,1,ink);}
+  if(fy+2<limit){rect(fx-1,fy+2,3,1,fin);rect(fx+1,fy+2,1,1,belly);}
+  if(fy+3<limit)rect(fx,fy+3,1,1,belly);
+  if(fy+4<limit)rect(fx-1+bob,fy+4,3,1,fin);
 }
 
 // Both hands and the artwork between them use the same sampled coordinates.
@@ -1966,7 +2143,7 @@ function crewGrip({job,kind,progress,seed,seconds,x,y,dir}){
 
 // The shared gear is behind sleeves and boots. Each worker's fingers and
 // small tools are painted later, so draw order never changes who holds it.
-function paintCrewGear({rect,line,light,ink,lite},fisher,keeper){
+function paintCrewGear({rect,line,light,ink,lite},fisher,keeper,secured=false){
   if(fisher.job!==keeper.job || fisher.seed!==keeper.seed)return;
   const a=fisher.grip,b=keeper.grip,span=b.x-a.x;
   const floor=fisher.y, {work,phase}=a;
@@ -1987,13 +2164,15 @@ function paintCrewGear({rect,line,light,ink,lite},fisher,keeper){
     const cord=light("#ffbf6f","#dc9258"), knot=light("#8d482d","#704548");
     const sag=Math.round((1-work)*3+work*(1+Math.sin(phase)));
     const x=Math.round((a.x+b.x)/2), y=Math.min(floor-1,Math.round((a.y+b.y)/2)+sag);
-    line(129,171,138,170,cord);
+    if(!secured)line(129,171,138,170,cord);
     line(138,170,a.x,a.y,cord);
     line(a.x,a.y,x,y,cord);line(x,y,b.x,b.y,cord);
     // Two turns around the second post, with a short free end.
-    rect(136,170,5,2,knot);rect(137,170,3,1,cord);
-    if(fisher.progress>.32)rect(136,172,4,1,cord);
-    if(fisher.progress>.66)rect(139,170,1,4,cord);
+    if(!secured){
+      rect(136,170,5,2,knot);rect(137,170,3,1,cord);
+      if(fisher.progress>.32)rect(136,172,4,1,cord);
+      if(fisher.progress>.66)rect(139,170,1,4,cord);
+    }
   }else{
     // Sweep towards the shovel, then toss a small clump down the near bank.
     const snow=light("#f9ffff","#d7f1ff"), ice=light("#9bbcd5","#5d7697");
@@ -2052,7 +2231,7 @@ function paintIslandPerson(pens, person) {
   function mark(u,h,color,w=1,rows=1) {
     rect(dir===1?x+u:x-u-w+1,y-h,w,rows,color);
   }
-  const {job,stage,progress,grip}=person;
+  const {job,stage,progress,grip,preparing}=person;
   // A still of a new outing freezes at the requested pose, including
   // boots, tools and the fishing float. No local animation clock needed.
   const t=(still && !job?0:seconds)+((seed*73)&255)/64;
@@ -2066,7 +2245,7 @@ function paintIslandPerson(pens, person) {
   const talking=chat && (Math.floor((seconds-17.2)/1.4)%2===Number(keeper));
   const nod=chat && !talking && Math.sin((seconds-17.2)*4.49)>.25;
   const lookingUp=stage===2 && job==="lamp";
-  const working=!!grip || action==="net" || (action==="inspect" && !first && !noting) ||
+  const working=!!grip || (preparing && preparing.h<7) || action==="net" || (action==="inspect" && !first && !noting) ||
     (action==="sweep" && !wrapping) || action==="moor";
   const lean=hurry || working || noting || nod ? 1 : lookingUp ? -1 : 0;
   const head=rise-Number(working || noting || nod);
@@ -2208,7 +2387,7 @@ function paintIslandPerson(pens, person) {
       const lift=step===0?0:hurry && step<3?2:1;
       boot(plant,0,frame<4);
       boot(pass,lift,frame>=4);
-      arm(-swing,false);
+      if(job!=="fish" || person.haul==null)arm(-swing,false);
     }else{
       boot(-2,0,false);
       boot(1,0,true);
@@ -2252,13 +2431,30 @@ function paintIslandPerson(pens, person) {
     }
     if(rain)mark(lean-1,12+head,linen);
 
+    if(job==="fish" && person.haul!=null)paintFishingGear(pens,person,rise);
     if(moving && !lamp){
-      if(job==="pairSnow")carry(keeper?"shovel":"sweep");
+      if(job==="prepSnow" && stage===0)carry("shovel");
+      else if(job==="prepRope" && stage===0)carry("moor");
+      else if(job==="prepNet" && stage===4)carry("net");
+      else if(job?.startsWith("prep"))arm(swing,true);
+      else if(job==="pairSnow")carry(keeper?"shovel":"sweep");
       else if(job==="pairNet" || job==="pairRope"){
         if(keeper)arm(swing,true);
         else carry(job==="pairNet"?"net":"moor");
       }else if(job && job!=="greet")carry(job);
       else arm(swing,true);
+    }else if(preparing){
+      const {u,h}=preparing;
+      const support=job==="prepShutter"?7:job==="prepNet"?h-3:4;
+      line(x+dir,y-6,x+dir*3,y-support,shade);mark(3,support,hand);
+      line(x,y-6,x+dir*u,y-h,coat);
+      mark(1,6,rim);
+      if(job==="prepRope"){
+        // Loop the spare line around the second post, not the skiff itself.
+        const cord=light("#ffbf6f","#dc9258");
+        mark(3,3,cord);mark(4,2,cord,2);mark(5,3,cord);
+      }
+      mark(u,h,hand);
     }else if(grip){
       help();
     }else if(action==="greet"){
@@ -2425,7 +2621,9 @@ function paintIslandPerson(pens, person) {
       // dropping the line. Reverse this path when winding it back in.
       const swingOut=Math.min(1,cast*2.6);
       const tipX=Math.round((x-4)*(1-swingOut)+(130+Math.floor((x-136)/3))*swingOut);
-      const tipY=y-12+Math.round(wave)-Math.round((1-swingOut)*3);
+      const hooked=person.haul>0 && progress>=.68 && progress<.97;
+      const lift=hooked?Math.round(4*Math.max(0,Math.min(1,(progress-.76)/.09,(.97-progress)/.06))):0;
+      const tipY=y-12+Math.round(wave)-Math.round((1-swingOut)*3)-lift;
       const floatX=Math.round((x-5)*(1-swingOut)+(132+Math.floor((x-136)/4))*swingOut);
       const water=Math.round(waterLine)+6+Math.round(Math.sin(t*2.7));
       const floatY=Math.round((y-9)*(1-cast)+water*cast-38*cast*(1-cast));
@@ -2434,11 +2632,15 @@ function paintIslandPerson(pens, person) {
       line(x-3,y-6,tipX+2,tipY+1,ink);
       line(tipX+2,tipY+1,tipX,tipY,ink);
       rect(tipX+2,tipY+1,1,1,linen);
-      c.globalAlpha=alpha*.55;
-      line(tipX,tipY+1,floatX,floatY,glint);
-      c.globalAlpha=alpha;
-      rect(floatX-1,floatY,3,1,glint);
-      rect(floatX,floatY-2,1,2,red);
+      if(hooked){
+        paintHookedFish(pens,person,132+Math.floor((x-136)/4),water,glint,tipX,tipY);
+      }else{
+        c.globalAlpha=alpha*.55;
+        line(tipX,tipY+1,floatX,floatY,glint);
+        c.globalAlpha=alpha;
+        rect(floatX-1,floatY,3,1,glint);
+        rect(floatX,floatY-2,1,2,red);
+      }
       mark(1,5,shade,2);
       mark(1,6,coat,2);
       mark(3,6,hand);
@@ -2463,7 +2665,7 @@ function paintCabinLife(pens,x,y,home,rooms,seconds){
   const glass=light("#628e99","#19314c"), gleam=light("#94bbc0","#345370");
   const wood=light("#cf945d","#725143");
   const lit=mix("#ffce75","#b3744b",day);
-  const warm=task=>task==="meal" || task==="read" || task==="mend" || task==="tea";
+  const warm=task=>task==="meal" || task==="fishMeal" || task==="read" || task==="mend" || task==="tea";
   const occupied=warm(keeper?.task) || warm(fisher?.task);
   const shutters=keeper?.task==="shelter" || fisher?.task==="shelter";
   function windowAt(left,resident,dir){
@@ -2527,6 +2729,15 @@ function paintCabinLife(pens,x,y,home,rooms,seconds){
       pane(3-sip,3-sip,linen,2);pane(3-sip,4-sip,ink,2);
       pane(2-sip,4-sip,skin);
       pane(3-sip+Number(beat>0),2-sip-Math.floor(t*2)%2,linen);
+    }else if(task==="fishMeal"){
+      const serve=s>26, lift=serve?Number(beat>.3):0;
+      const fish=light("#b6f7ff","#80c3dd");
+      pane(2,3-lift,linen,3);pane(3,4-lift,shade,2);
+      pane(2,4-lift,skin);
+      pane(2,2-lift,fish,2);pane(4,2-lift,ink);
+      pane(4,1-lift,fish);
+      pane(3,Math.floor(t*3)%2,linen);
+      if(!serve)pane(2,5,beat>.35?"#fff692":"#fc8a23",2);
     }else if(task==="meal"){
       pane(2,3,ink,3,2);pane(3,4,"#dc6741",2);
       pane(2+Number(beat>0),2,shade,1,2);

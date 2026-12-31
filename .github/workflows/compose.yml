@@ -17,12 +17,22 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate Compose and browser scripts
+        shell: bash
         run: |
           docker compose config --quiet
-          for file in web/*.js web/realtime/*.js; do node --check "$file"; done
-      - name: Verify resident animation, ornaments and replay controls
+          shopt -s globstar failglob
+          for file in web/**/*.js; do
+            echo "Checking $file"
+            node --check "$file"
+          done
+      - name: Run all browser and simulation replay tests
+        shell: bash
         run: |
-          for file in tests/*.cjs; do node "$file"; done
+          shopt -s failglob
+          for file in tests/*.cjs; do
+            echo "Running $file"
+            node "$file"
+          done
       - name: Build image
         run: docker compose build
       - name: Check the bundled runtime, time zone and web assets

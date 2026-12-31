@@ -453,6 +453,67 @@ function paintForest({layout,nTree,season,snow:hasSnow,depth=hasSnow?6:0,ice=0,t
   }
 }
 
+// Hours are local island time. Keep the whole visit in one activity window,
+// including windows that cross midnight. Unknown species keep their saved span.
+const faunaHours=new Map([
+  ["butterfly",[[7.5,17.5]]],["firefly",[[18,30]]],
+  ["egret",[[6,18]]],["dolphin",[[6,18]]],["sparrow",[[6,18]]],["dove",[[6,18]]],
+  ["otter",[[5,11],[15,21]]],["turtle",[[15,34]]],
+  ["whale",[[5,20]]],["seal",[[5,20]]],["crab",[]]
+]);
+function faunaWeather(kind,w,{wind,rate,gust,hail,rh,t}={}){
+  const known=Number.isFinite(w),rain=rate>0 || [2,7,8,15].includes(w);
+  if(hail || wind>=10 || rate>=2.5 || known && ![0,1,2,3,5,6,7,8,15,22,23].includes(w))return false;
+  switch(kind){
+    case "firefly":return !rain && !(wind>=5 || rh!=null && rh<60 || t!=null && (t<15 || t>30));
+    case "butterfly":return !rain && (!known || [0,1,5].includes(w)) && !(wind>6 || t!=null && (t<14 || t>32));
+    case "egret":return t==null || t>=4 && t<=33;
+    case "dolphin":case "whale":return !rain && w!==3 && w!==23 && !(wind>=7);
+    case "turtle":return !(wind>=8);
+    case "sparrow":case "dove":return (!known || [0,1,5,6,7,15,22].includes(w)) && !(wind>=8 || gust>=12 || rate>=1);
+    default:return true;
+  }
+}
+// Search only the visit's part of a chronological packet. At rollover the
+// last snapshot for a tick wins, just as it does in climateAt.
+function faunaHistoryAllows(kind,at,k,rows,speed,frames){
+  if(!Array.isArray(rows))return true;
+  const tick=i=>frames?Math.round(rows[i][0]*speed):rows[i][0];
+  let lo=0,hi=rows.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>>1;
+    if(tick(mid)<=k)lo=mid+1;else hi=mid;
+  }
+  for(let i=lo-1;i>=0;){
+    const time=tick(i),row=rows[i];
+    if(time<at)break;
+    if(frames){
+      if(!faunaWeather(kind,row[8]))return false;
+    }else{
+      const [,t,rh,wind,,rate,gust,hail]=row;
+      if(!faunaWeather(kind,null,{t,rh,wind,rate,gust,hail}))return false;
+    }
+    do{i--;}while(i>=0 && tick(i)===time);
+  }
+  return true;
+}
+function visibleIslandAnimals(animals,k,hour,weather,climate,weatherHistory){
+  if(!Array.isArray(animals))return [];
+  const rows=Array.isArray(weatherHistory)?weatherHistory:weatherHistory?.climate;
+  return animals.filter(({kind,at,until})=>{
+    if(!(at<=k && k<until))return false;
+    const windows=faunaHours.get(kind);
+    if(!windows)return true;
+    if(windows.length && Number.isFinite(hour) && !windows.some(([start,end])=>{
+      const h=hour<start?hour+24:hour;
+      return h<end && (h-start)*60+1e-7>=k-at;
+    }))return false;
+    return faunaWeather(kind,weather,climate??undefined) &&
+      faunaHistoryAllows(kind,at,k,rows,1,false) &&
+      faunaHistoryAllows(kind,at,k,weatherHistory?.frames,weatherHistory?.speed??1,true);
+  });
+}
+
 function paintFauna({layout,animals,day,minute,phase,offset,waterLine,rect,line,poly,ellipse,light,mix,ink,foam,c,pierSeconds}){
   const round=Math.round,sin=Math.sin,cos=Math.cos;
   const white=light("#fff9dc","#b7d5e2"),glint=light("#bcf9ef","#6497bc");

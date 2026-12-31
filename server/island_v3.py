@@ -11,13 +11,16 @@ from island_mind import decide_people
 from daily_sky import advance_daily_sky, daily_sky_notes
 from almanac import marks as calendar_marks, festival as calendar_festival
 from granivores import advance_feeders
-from forecast import outlook
+from forecast import outlook, tomorrow
 from ecology import advance_ecology
 from passage import advance_passage
 import harbor_world
 import town_services
 import island_exchange
 import crew_team
+import island_kitchen
+import preparations
+import resident_day
 
 SEASONS = ("春", "夏", "秋", "冬")
 SPEED = 6
@@ -104,7 +107,7 @@ def moment(k):
 
 
 class World:
-    def __init__(self, epoch, day, seed=None, *, crew_from=0):
+    def __init__(self, epoch, day, seed=None, *, crew_from=0, catch_from=0):
         self.epoch, self.day = epoch, day
         self.life = copy.deepcopy(seed) if seed is not None else initial_life()
         self.calendar_from = self.life.get("calendarFrom", math.inf)
@@ -113,6 +116,13 @@ class World:
         self.people = []
         self.mind_from = self.life.get("mindFrom", math.inf)
         self.crew_from = crew_from
+        # One v3 boundary for catches, home routines and forecast precautions.
+        self.catch_from = catch_from
+        self.meals, self.routines, self.prep_results = [], [], []
+        pending = (self.life.get("mind") or {}).get("prepared")
+        self.carried_prep = (dict(forTick=pending[0], action=pending[1])
+                             if pending and pending[0] == day * DAY else None)
+        self.rests = None
         self.decisions = []
         self.harbor_from = self.life.get('harborFrom', math.inf)
         self.harbor = []
@@ -202,8 +212,8 @@ class World:
                 self.events.append([moment(k), note])
         cutover = a.get('snowFrom', 0)
         if changed or k == cutover or not self.forecast_source:
-            # Keep the segment's initial weather. Restoring a day need only
-            # run the ensemble once, when its current packet is requested.
+            # The dashboard and the residents must use the same opening
+            # observation, even after soil and snow advance later this tick.
             source = {field:a[field] for field in
                 ('seed','entropy','climate','weather','moisture','snow') if field in a}
             if k >= a.get('stormsFrom', math.inf):
@@ -219,7 +229,9 @@ class World:
             # snow_step has already prepared next minute's stocks.
             # Feed only this date's observed snow to the residents.
             view = dict(a, snow=self.climate[-1][9])
-            trips, decision = decide_people(view, rng, k, hour, tide)
+            self.rests = {} if k >= max(self.catch_from, self.harbor_from, self.services_from) else None
+            trips, decision = decide_people(view, rng, k, hour, tide,
+                                            record_catch=k >= self.catch_from, rests=self.rests)
             a['mind'] = view['mind']
             self.people.extend(trips)
             self.decisions.append(decision)
@@ -249,7 +261,23 @@ class World:
             self.events.extend([moment(k), note] for note in notes)
         return bool(peak)
 
-    def settle_harbor(self, k):
+    def bulletin(self):
+        if self.forecast_source and self.forecast is None:
+            k, source = self.forecast_source
+            self.forecast = outlook(source, self.epoch, k, snow_fluxes)
+        return self.forecast
+
+    def next_date(self, publish):
+        # Reuse the live seven-date bulletin. On restoration draw only the
+        # matching first date, only when someone can take a precaution.
+        if publish or self.forecast is not None:
+            return (self.bulletin().get("days") or [None])[0]
+        k, source = self.forecast_source
+        return tomorrow(source, self.epoch, k, snow_fluxes)
+
+    def settle_harbor(self, k, publish=False):
+        if self.harbor and k == self.harbor[-1][0]:
+            return
         a = self.life
         if 'harbor' not in a:
             a['harbor'] = harbor_world.initial(a['seed'])
@@ -300,6 +328,7 @@ class World:
                 a.get('exchange'), row, self.last, weather, a['seed'], people=self.people[-2:],
                 decision=decision, festival=holiday, storm=(a.get('climate') or {}).get('storm', 0),
                 hour=hour, clinic_open=available,
+                stores=a['mind']['stores'] if k >= self.catch_from and decision else None,
                 closed=bool(self.vessels and self.vessels[-1]['until'] > k))
             a['exchange'] = exchange
             if visit is not None:
@@ -313,26 +342,39 @@ class World:
                     if who is not None:
                         resident = a['mind'][('keeper','fisher')[who]]
                         resident['energy'] = max(0, decision[5+who] - (9 if visit[1]==0 else 3))
-                    if visit[4] == island_exchange.SUPPLY:
+                    if visit[4] == island_exchange.SUPPLY and k < self.catch_from:
                         a['mind']['stores'] = min(100, a['mind']['stores'] + 12)
                 self.visits.append(visit)
                 self.events.append([moment(k), note])
-            elif k >= self.crew_from and decision and weather:
+            elif decision and weather:
                 # Preserve the opening decisions. Only today's final routes can
                 # change, after both ferry passengers and greeters are known.
                 today = [trip for trip in self.people[-2:] if trip['at'] == k]
-                team = crew_team.settle(a, decision, today, k, hour, self.last[9], weather[9])
-                if team:
-                    pair, note = team
-                    self.people[len(self.people) - len(today):] = pair
+                change = None
+                if k >= self.crew_from:
+                    change = crew_team.settle(a, decision, today, k, hour, self.last[9], weather[9])
+                if not change and k >= self.catch_from and k >= self.daily_from:
+                    change = preparations.settle(a, k, hour, self.last[9], decision, today,
+                                                 lambda: self.next_date(publish))
+                if change:
+                    roster, note = change
+                    self.people[len(self.people) - len(today):] = roster
                     self.events.append([moment(k), note])
+            if k >= self.catch_from and decision:
+                meal = island_kitchen.settle(a, k, hour, decision, self.people[-2:], visit)
+                if meal:
+                    self.meals.append(meal)
+                self.routines.append(resident_day.settle(
+                    a, decision, self.people[-2:], visit, meal, self.rests, hour, holiday,
+                    town_row=row))
+                self.rests = None
             # One compact row per observed date, including any visiting patient.
             self.services.append([k, public['care'], public['market'], public['store'],
                                   public['seen'], public['waiting'], public['balance'], public['new']])
         if notes:
             self.events.append([moment(k), '小镇 · ' + '，'.join(notes)])
 
-    def advance(self, row, target):
+    def advance(self, row, target, *, publish=False):
         m = int(row['minute'])
         if self.day != m // 1440:
             raise ValueError('Observation and replay volume do not match')
@@ -388,6 +430,15 @@ class World:
                         if self.original_builds is None:
                             self.original_builds = before
                         self.build_history.append([k, a['builds'].copy()])
+            # Report a rare windfall on the way home, not when casting off.
+            if k >= self.catch_from and k % 4 == 3:
+                result = preparations.finish(a, k, self.climate[-1])
+                if result:
+                    self.prep_results.append(result)
+                p = self.people[-1] if self.people else None
+                if (p and p['at'] == k-3 and p.get('haul', 0) >= 50 and p['stockBefore'] <= 10):
+                    self.events.append([moment(k), '人物 · 渔民满载而归，食物储备从'
+                                        f" {p['stockBefore']}% 回升到 {p['stockAfter']}%"])
             # A calendar date is four ticks. Keep its opening sample even on a
             # quiet day, independently of the five-tick wildlife/event cadence.
             keep = k % 4 == 0 or k % 5 == 0 or peak or (resumed and k == first)
@@ -397,7 +448,7 @@ class World:
                 if keep:
                     self.frames.append(self.last)
                 if k % 4 == 0 and k >= self.harbor_from:
-                    self.settle_harbor(k)
+                    self.settle_harbor(k, publish and k // 4 == target // 4)
             self.tick = k
 
     def packet(self, status='running', episodes=()):
@@ -413,9 +464,7 @@ class World:
         habitat = dict(seed=self.life['seed'],builds=self.life['builds'].copy())
         if self.build_history:
             habitat.update(builds=self.original_builds, history=self.build_history.copy())
-        if self.forecast_source and self.forecast is None:
-            k, source = self.forecast_source
-            self.forecast = outlook(source, self.epoch, k, snow_fluxes)
+        self.bulletin()
         return dict(start=round(self.epoch,3), last=round(self.epoch + max(self.last_sec, self.tick * STEP),3),
                     day=self.day, speed=SPEED, dailyFrames=True, frames=frames, events=events, episodes=stories,
                     climate=self.climate.copy(), animals=self.animals.copy(), shows=self.shows.copy(),
@@ -427,6 +476,10 @@ class World:
                     **({'mindFrom': self.mind_from, 'decisions': self.decisions.copy()}
                        if self.tick >= self.mind_from else {}),
                     **({'crewFrom': self.crew_from} if self.tick >= self.crew_from else {}),
+                    **({'catchFrom': self.catch_from, 'meals': self.meals.copy(),
+                        'routines': self.routines.copy(), 'prepResults': self.prep_results.copy()}
+                       if self.tick >= self.catch_from else {}),
+                    **({'carriedPrep': self.carried_prep} if self.carried_prep else {}),
                     **({'harborFrom': self.harbor_from, 'harbor': self.harbor.copy()}
                        if self.tick >= self.harbor_from else {}),
                     **({'servicesFrom': self.services_from, 'services': self.services.copy(),

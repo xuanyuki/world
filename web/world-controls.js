@@ -11,6 +11,31 @@ function observedHarbor(k){
   const row=data.harbor[islandRecordIndex(data.harbor,k)];
   return row?.[0]===k-k%4 ? row : null;
 }
+// The harbor stock already includes the debit. Only the corresponding
+// ferry duty records the credit. Fishing can fill the same store that day.
+function townTransferPortions(routine){
+  if(!Array.isArray(routine) || routine.length!==3)return null;
+  let portions=0;
+  for(let i=1;i<=2;i++){
+    const entry=routine[i];
+    if(!Array.isArray(entry) || entry.length<2 || typeof entry[0]!=="string")return null;
+    const [task,,key,before,after]=entry;
+    if(task!=="visit" && task!=="host")continue;
+    if(key==="energy" || key==="watch")continue;
+    if(key!=="stores" || !Number.isInteger(before) || !Number.isInteger(after) || before<0 || after>100)return null;
+    // island_exchange.STORE_POINTS: each whole ration adds six points.
+    const amount=(after-before)/6;
+    if(portions || (amount!==1 && amount!==2))return null;
+    portions=amount;
+  }
+  return portions;
+}
+function townTransferAt(packet,k){
+  if(!(k>=packet.catchFrom))return; // Earlier volumes have no transfer ledger.
+  const rows=packet.routines;
+  const row=rows?.[islandRecordIndex(rows,k)];
+  return row?.[0]===k ? townTransferPortions(row) : null;
+}
 function choosePlace(id,focus=true){
   if(!Object.hasOwn(placeNames,id))return;
   cameraFocus=focus;
@@ -64,12 +89,13 @@ function syncPlace(animate=false,manual=false){
   if(!row){lastFigureKey="";return}
   const [,pine,broad,marsh,dune,reef,flat,exposed,fish,families,houses,damaged,food,crop,
     caught,eaten,trade,waste,coins,wood,logged,repaired,built,boats,stalls,hazard]=row;
-  const key=[activePlace,row,f[9],services,trip].join("/");
+  const transfer=activePlace==="east"?townTransferAt(data,row[0]):undefined;
+  const key=[activePlace,row,f[9],services,trip,String(transfer)].join("/");
   if(key===lastFigureKey)return;
   lastFigureKey=key;
   const days=Math.floor(food/families);
   const market=stalls?`开市 ${stalls} 摊`:"休市";
-  const rations=trade>0?`售出 ${trade}`:trade<0?`购入 ${-trade}`:"无交易";
+  const rations=trade>0?`外售 ${trade} 份`:trade<0?`购入 ${-trade} 份`:"无对外交易";
   const openings=Math.max(0,houses-damaged-families);
   const homes=[`${families} 户`,`${houses} 间房`,damaged?`${damaged} 间受损`:openings?`空置 ${openings} 间`:"已住满"].join(" · ");
   const income=`收粮 ${crop} · 渔获 ${caught}`;
@@ -93,7 +119,8 @@ function syncPlace(animate=false,manual=false){
   }
   const rows=activePlace==="east" ? [
     ["住房",homes],["粮仓",`${food} 份 · 可供 ${days} 天`],["收成",income],
-    ["用粮",`食用 ${eaten} · 损耗 ${waste} · ${rations}`],
+    ["用粮",`食用 ${eaten} 份 · 损耗 ${waste} 份`],
+    ["流通",rations+(transfer===undefined?"":` · 转给灯塔岛 ${transfer===null?"缺测":transfer+" 份"}`)],
     ["港市",`${boats?`出海 ${boats} 艘`:"未出海"} · ${market}${hazard?" · 避风":""}`],
     ...town,
     ["物资",`木料 ${wood} · 钱币 ${coins}`],
@@ -196,7 +223,12 @@ function renderHarborTrend(place, minute, packet) {
       const value = source?.[field ?? 4];
       return source?.[0] === k && Number.isSafeInteger(value) && value >= 0 ? value : null;
     });
-    days.unshift({k, values, frame: values.some(v => v !== null) ? frameAt(k) : -1});
+    const transfer=place==='east' && row?.[0]===k ? townTransferAt(packet,k) : null;
+    days.unshift({k, values, transfer, frame: values.some(v => v !== null) ? frameAt(k) : -1});
+  }
+  if(days.some(day => day.transfer>0)){
+    metrics.push(['transfer','转出','份','转给灯塔岛']);
+    for(const day of days)day.values.push(day.transfer??null);
   }
   // Compare actual displayed values and frame indices, even for in-place archive updates.
   const key = JSON.stringify([place,showCare?servicesFrom:null,days]);
@@ -205,7 +237,7 @@ function renderHarborTrend(place, minute, packet) {
   const n = days.length;
   const buttons = days.map(({k, values, frame}, i) => {
     const [y,m,d] = islandDateParts(k);
-    const details = metrics.flatMap(([field, , unit, name], j) => field === null && k < servicesFrom ? [] :
+    const details = metrics.flatMap(([field, , unit, name], j) => beforeLedger(field,k) ? [] :
       [name + (values[j] === null ? '缺测' : values[j] + unit)]);
     const action = frame >= 0 ? '回放' : values.every(v => v === null) ? '缺测' : '无回放帧';
     const label = `${action} · 岛历 ${y} 年 ${m} 月 ${d} 日，${details.join('，')}`;
@@ -213,6 +245,9 @@ function renderHarborTrend(place, minute, packet) {
       ${frame < 0 ? 'disabled' : ''} ${k === end ? 'aria-current="date"' : ''}><span>${m}/${d}</span></button>`;
   }).join('');
 
+  function beforeLedger(field,k){
+    return field===null && k<servicesFrom || field==='transfer' && k<packet.catchFrom;
+  }
   const rows = metrics.map(([field, name, unit], j) => {
     const series = days.map(day => day.values[j]);
     const samples = series.filter(v => v !== null);
@@ -223,7 +258,7 @@ function renderHarborTrend(place, minute, packet) {
     const mid = (high + low) / 2;
     let path = '';
     const cells = series.map((v,i) => {
-      if (field === null && days[i].k < servicesFrom) return '<span class="ht-gap">—</span>';
+      if (beforeLedger(field,days[i].k)) return '<span class="ht-gap">—</span>';
       if (v === null) return '<span class="ht-gap">缺测</span>';
       let mark = '';
       if (j < 2) {

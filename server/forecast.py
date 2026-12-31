@@ -81,12 +81,25 @@ def daily_outlook(a, epoch, k, fluxes, members):
 
 def seven_dates(a, epoch, k, fluxes, members):
     """Draw seven successive air masses per path, starting at tomorrow's opening."""
+    return _daily_dates(a, epoch, k, fluxes, members, first_only=False)
+
+
+def tomorrow(a, epoch, k, fluxes, *, members=512):
+    """Return the bulletin's first complete island date, if available."""
+    if a.get("dailyWeatherFrom") is not None and k >= a["dailyWeatherFrom"]:
+        return _daily_dates(a, epoch, k, fluxes, members, first_only=True)
+    if a.get("calendarFrom") is not None and k >= a["calendarFrom"]:
+        return daily_outlook(a, epoch, k, fluxes, members)["days"][0]
+    return None
+
+
+def _daily_dates(a, epoch, k, fluxes, members, *, first_only):
     if __package__:
         from .daily_weather_core import advance_daily_weather
     else:
         from daily_weather_core import advance_daily_weather
     first=(k//4+1)*4
-    end=first+28
+    end=first+(4 if first_only else 28)
     hours={i:(epoch/3600+8+i/60)%24 for i in range(k,end)}
     heat={t:solar_delta(hour,1) for t,hour in hours.items()}
     start={name:a[name] for name in ('weather','moisture','dailyWeatherFrom','calendarFrom','stormsFrom') if name in a}
@@ -110,6 +123,9 @@ def seven_dates(a, epoch, k, fluxes, members):
             current=temp+amp*(heat[i]-heat[t])
             low=min(low,current)
             high=max(high,current)
+            # Only later dates consume the final soil moisture.
+            if first_only and t == first:
+                continue
             observation["climate"]["t"]=current
             observation["moisture"]=state["moisture"]
             if i:
@@ -130,17 +146,26 @@ def seven_dates(a, epoch, k, fluxes, members):
                     low=round(float(sorted(b["low"])[tail]),1),
                     high=round(float(sorted(b["high"])[-1-tail]),1))
 
+    def draw(state, rng, d):
+        advance_daily_weather(state,rng,d,hours[d])
+        lo,hi,rain,wind,snow=finish(state,d,d+4)
+        bucket=buckets[d]
+        count(bucket,lo,hi,rain,wind,snow)
+        bucket["weather"][rain][state["weather"]]+=1
+        return lo,hi,rain,wind
+
     finish(start,k,first)
     for _ in range(members):
         state=start.copy()
         rng=random.Random(seeds.getrandbits(64))
+        # Every member has its own RNG, so later dates cannot affect the next draw.
+        if first_only:
+            draw(state,rng,first)
+            continue
         minima,maxima=[],[]
         wet=windy=False
         for d in days:
-            advance_daily_weather(state,rng,d,hours[d])
-            lo,hi,rain,wind,snow=finish(state,d,d+4)
-            count(buckets[d],lo,hi,rain,wind,snow)
-            buckets[d]["weather"][rain][state["weather"]]+=1
+            lo,hi,rain,wind=draw(state,rng,d)
             minima.append(lo)
             maxima.append(hi)
             wet|=rain
@@ -150,6 +175,8 @@ def seven_dates(a, epoch, k, fluxes, members):
     # most frequent condition so a dry outlier cannot mask a rainy forecast.
     forecast=[dict(k=d,weather=b["weather"][2*b["wet"]>=members].most_common(1)[0][0],
                    **summary(b)) for d,b in buckets.items()]
+    if first_only:
+        return forecast[0]
     return dict(at=k,fromTick=first,until=end,members=members,days=forecast,**summary(span))
 
 

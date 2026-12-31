@@ -26,11 +26,14 @@ function skyOccultation({minute, night, moon, show}) {
 }
 function skyLightRatio(args){ return skyOccultation(args).light; }
 
-function paintSkyArt({c,W,rect,line,ellipse,poly,mix,phase,minute,day,solar,sunX,sunY,night,grey,seed,moon,show,discAlpha=1,lite=false}) {
+function paintSkyArt({c,W,rect,line,ellipse,poly,mix,minute,day,solar,sunX,sunY,night,grey,seed,moon,show,discAlpha=1,lite=false}) {
   const event=show && minute>=show.at && minute<show.until ? show : null;
   const {x:ox,y:oy,r:radius,cover,light}=skyOccultation({minute,night,moon,show:event});
   const t=event ? (minute-event.at)/(event.until-event.at) : 0;
-  const air=1-grey*.93, airy=air*discAlpha, time=phase/6, tau=2*Math.PI;
+  // The sky clock interpolates live samples and follows the exact replay
+  // cursor. Decorative wave time accumulates differently at each speed.
+  const time=event ? (minute-event.at)*10 : 0;
+  const air=1-grey*.93, airy=air*discAlpha, tau=2*Math.PI;
   const energy=event ? air*(.5+.5*event.strength)*Math.min(1, .27+Math.sin(Math.PI*t)*2.9) : 0;
   let state=(event?.seed??seed)>>>0;
   function random(){
@@ -113,13 +116,13 @@ function paintSkyArt({c,W,rect,line,ellipse,poly,mix,phase,minute,day,solar,sunX
   function meteors(){
     // Island minutes are continuous in replay. Index births directly so a seek
     // costs the same as a normal frame and wind phase never moves the shower.
-    const seconds=(minute-event.at)*10, gap=.50-.215*event.strength;
+    const gap=.50-.215*event.strength;
     const rx=W*(.40+.20*random()), ry=-33-40*random(), offset=random();
-    const salt=state, slot=Math.floor(seconds/gap);
+    const salt=state, slot=Math.floor(time/gap);
     for(let i=slot-8;i<=slot+1;i++){
       state=(salt^Math.imul(i+11,0x9e3779b9))>>>0;
       random();
-      const age=seconds-gap*(i+.76*(random()-.5)+.28*Math.sin(i*.68+offset*tau));
+      const age=time-gap*(i+.76*(random()-.5)+.28*Math.sin(i*.68+offset*tau));
       if(age<0 || age>2.1)continue;
       // A shuffled sweep spaces consecutive tracks apart without repeating lanes.
       const u=offset+i*.381966+.17*random();
