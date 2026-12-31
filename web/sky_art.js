@@ -26,7 +26,7 @@ function skyOccultation({minute, night, moon, show}) {
 }
 function skyLightRatio(args){ return skyOccultation(args).light; }
 
-function paintSkyArt({c,W,rect,line,ellipse,poly,mix,minute,day,solar,sunX,sunY,night,grey,seed,moon,show,discAlpha=1,lite=false}) {
+function paintSkyArt({c,W,rect,line,ellipse,poly,mix,minute,day,solar,sunX,sunY,night,grey,seed,moon,show,discAlpha=1,companionMoon,lite=false}) {
   const event=show && minute>=show.at && minute<show.until ? show : null;
   const {x:ox,y:oy,r:radius,cover,light}=skyOccultation({minute,night,moon,show:event});
   const t=event ? (minute-event.at)/(event.until-event.at) : 0;
@@ -239,27 +239,37 @@ function paintSkyArt({c,W,rect,line,ellipse,poly,mix,minute,day,solar,sunX,sunY,
       sparkle(x,y,5,airy,"#fff8d4");
     }
   }
-  function lunarDisc(){
+  function lunarDisc(cx,cy,alpha){
     const r=12, waxing=moon<=.5, fraction=.5-.5*Math.cos(moon*tau);
-    const shade="#253759";
-    const eclipsed=cover>0;
+    if(Math.round((2*r+1)*fraction)===0)return;
+    // A daytime Moon shares the phase, never the Sun's eclipse geometry.
+    const eclipsed=night && cover>0;
     const penumbra=event?.type==="penumbral";
-    const lightSide=eclipsed ? "#fff1cf" : solar;
-    const tint=eclipsed&&!penumbra?mix(solar,"#f08b64",cover):solar;
-    halo(sunX,sunY,34,tint,airy*(.07+.75*light+(penumbra?0:cover*.3)));
+    const lightSide="#deefff";
+    if(night){
+      const tint=eclipsed&&!penumbra?mix("#a6caff","#f08b64",cover):"#a6caff";
+      halo(cx,cy,30,tint,alpha*(.62*light+(penumbra?0:cover*.3)));
+    }
+    // Earthshine fades into the dawn sky. In daylight the unlit side is transparent.
+    const shadeAlpha=night ? alpha*.55*Math.max(0,1-2*day) : 0;
     // Keep the terminator elliptical. Waxing and waning are mirror images.
     for(let j=-r;j<=r;j++){
       const edge=Math.round(Math.sqrt(r*r-j*j));
-      const litWidth=Math.round((2*edge+1)*fraction);
-      let start=-edge, last;
-      for(let i=-edge;i<=edge+1;i++){
-        const x=waxing?i:-i;
-        const bright=x>edge-litWidth;
+      const width=2*edge+1,litWidth=Math.round(width*fraction);
+      const first=waxing?edge+1-litWidth:-edge,end=first+litWidth;
+      if(shadeAlpha>0 && litWidth<width){
+        c.globalAlpha=shadeAlpha;
+        rect(cx+(waxing?-edge:end),cy+j,width-litWidth,1,"#263f64");
+      }
+      if(!litWidth)continue;
+      c.globalAlpha=alpha;
+      let start=first,last;
+      for(let i=first;i<end;i++){
         const crater=(i+4)**2+(j-1)**2<7 || (i-5)**2+(j+4)**2<5 ||
           (i-2)**2+(j-5)**2<3 || (i+6)**2+(j+5)**2<2;
         const dark=i*i+j*j>116 || j>7;
-        let color=!bright ? shade : crater?"#d4cdb5":dark?"#ebe0be":lightSide;
-        if(eclipsed && bright){
+        let color=crater?"#9fbddc":dark?"#bed9f3":lightSide;
+        if(eclipsed){
           const depth=radius-Math.hypot(i/r-ox,j/r-oy);
           if(penumbra){
             if(depth>-.28)color=depth<0?"#e8dcc1":depth<.3?"#cfc1ad":depth<.63?
@@ -271,13 +281,13 @@ function paintSkyArt({c,W,rect,line,ellipse,poly,mix,minute,day,solar,sunX,sunY,
               falloff<-.05?"#c2523e":falloff<.48?"#aa4140":falloff<.82?"#893445":"#642d48";
           }
         }
-        if(i!==-edge && (last!==color || i>edge)){
-          c.globalAlpha=airy;
-          rect(sunX+start,sunY+j,i-start,1,last);
+        if(i!==first && last!==color){
+          rect(cx+start,cy+j,i-start,1,last);
           start=i;
         }
         last=color;
       }
+      rect(cx+start,cy+j,end-start,1,last);
     }
   }
   c.save();
@@ -286,8 +296,11 @@ function paintSkyArt({c,W,rect,line,ellipse,poly,mix,minute,day,solar,sunX,sunY,
     if(event.kind==="meteor")meteors();
     if(event.kind==="comet")comet();
   }
+  if(!night && companionMoon?.alpha>0){
+    lunarDisc(companionMoon.x,companionMoon.y,air*companionMoon.alpha);
+  }
   if(discAlpha>0 && sunX<=W+45 && sunX>=-45){
-    if(night)lunarDisc();else sun();
+    if(night)lunarDisc(sunX,sunY,airy);else sun();
   }
   if(night && event?.kind==="shooting")shootingStar();
   c.restore();
@@ -296,13 +309,13 @@ function paintSkyArt({c,W,rect,line,ellipse,poly,mix,minute,day,solar,sunX,sunY,
 
 // Scan each row from the inside out. Adjacent rings share a pixel edge and
 // never paint over one another, including where the arc turns at its crown.
-function paintOptics({c,W,rect,minute,day,show,sunX,sunY,night,grey,moon,lite=false}){
+function paintOptics({c,W,rect,minute,day,show,sunX,sunY,night,grey,moon,moonVisibility=1,lite=false}){
   if(!show || minute<=show.at || minute>=show.until)return;
   const rainbow=show.kind==="rainbow",lunar=show.type==="moon";
   if((!rainbow && show.kind!=="halo") || night!==lunar)return;
   const t=(minute-show.at)/(show.until-show.at);
   const fade=Math.min(1,5*t,5*(1-t));
-  const light=lunar?Math.sqrt(.5-.5*Math.cos(2*Math.PI*moon)):day;
+  const light=lunar?moonVisibility*Math.sqrt(.5-.5*Math.cos(2*Math.PI*moon)):day;
   const power=light*show.strength*fade*fade*(3-2*fade)*Math.max(0,1-1.15*grey);
   if(!power)return;
   const step=lite?2:1, horizon=140;
@@ -337,7 +350,7 @@ function paintOptics({c,W,rect,minute,day,show,sunX,sunY,night,grey,moon,lite=fa
         [11,"#ffe378",.42],[13,"#8bf7ab",.37],[15,"#87daff",.36],[17,"#a989fa",.31]]);
     }
   }else if(lunar){
-    rings(44,[[4,"#b9cffd",.10],[6,"#e0d2c9",.31],[8,"#f8f5dc",.61],
+    rings(44,[[4,"#b9cffd",.10],[6,"#c8d9ff",.31],[8,"#e4f3ff",.61],
       [10,"#daeeff",.55],[13,"#accdfd",.34],[18,"#9cb7f7",.16],[24,"#98c0ff",.07]]);
   }else{
     rings(44,[[4,"#ffa68f",.14],[6,"#ff9773",.54],[8,"#ffe2a2",.72],

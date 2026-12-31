@@ -23,6 +23,17 @@ function islandMoonPhase(k, anchor) {
   return phase === 1 ? 0 : phase;
 }
 
+// The Moon transits about 12 island hours after the Sun at full moon,
+// six hours later at first quarter and six hours earlier at last quarter.
+// Wrap the hour angle below the horizon, never at midnight in the visible sky.
+function islandMoonPath(hour, phase) {
+  const angle = (hour - 24*phase + 24) % 24 - 12;
+  return {
+    x:320 + Math.round(236*angle/6),
+    elevation:Math.abs(angle)<6 ? .84*Math.cos(angle*Math.PI/12) : 0
+  };
+}
+
 const islandLunar = (() => {
   const phases = ["朔月", "蛾眉月", "上弦月", "盈凸月", "满月", "亏凸月", "下弦月", "残月"];
   const months = ["正", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "腊"];
@@ -374,19 +385,34 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
   const smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
   const sunlight = Math.sin((hour - 6) * Math.PI / 12);
   const night = hour < 6 || hour >= 18;
-  const shift = layout.seed%4*30 + 10 + 5*(Math.floor(layout.seed/4)%3);
-  const moon = lunar?.full || festival?.kind==="moon" ? .5 :
-    lunar ? islandMoonPhase(lightMinute,context.calendar.anchor) : wrap(lightMinute-shift,120)/120;
   const instantStar=context.show?.kind==="shooting" && context.show.until-context.show.at===1;
   const previous=context.priorShow;
   const skyMinute=context.skyMinute??context.replayTick??lightMinute;
   const show = instantStar ? context.show : visibleSkyEvent(context.show,weather,skyMinute) ??
     (previous?.kind==="shooting" && previous.until-previous.at===1 ? null :
       visibleSkyEvent(previous,priorWeather,lightMinute));
+  // Only a frozen lunar eclipse needs its mid-event position. The Sun always
+  // follows the island clock, independent of event previews and animation time.
+  const moonTick=calendarClock && show?.kind==="lunar" ? skyMinute : lightMinute;
+  const shift=layout.seed%4*30 + 10 + 5*(Math.floor(layout.seed/4)%3);
+  const phaseAtMoon=lunar && Number.isFinite(context.calendar?.anchor)
+    ? islandMoonPhase(moonTick,context.calendar.anchor)
+    : lunar?.phase ?? (lunar?.full || show?.kind==="lunar" ? .5 : wrap(moonTick-shift,120)/120);
+  // The full-disc convention on lunar dates 15 and 16 affects illumination
+  // only. Snapping the orbit to full moon here would make it jump at midnight.
+  const moon=lunar?.full || festival?.kind==="moon" || show?.kind==="lunar" ? .5 : phaseAtMoon;
+  const moonHour=moonTick===lightMinute ? hour : clockHour(moonTick);
+  // A legacy island date spanned only four minutes of the old sky cycle.
+  // Keep that projection for the recorded positions of historical eclipses.
+  const moonPath=calendarClock ? islandMoonPath(moonHour,phaseAtMoon) :
+    {x:103+Math.round(434*((hour+6)%24)/12),elevation:Math.max(0,-sunlight)};
+  const moonVisibility=smooth(moonPath.elevation/.14)*smooth((.5-.5*Math.cos(2*Math.PI*moon)-.02)/.06);
   const radiance = skyLightRatio({minute:skyMinute,night,moon,show});
   const daylight = smooth((sunlight+.25)*1.96), dusk = smooth(1-Math.abs(sunlight)*2.35);
-  // The apparent object follows the clock even when an eclipse darkens the sky.
-  const day = night ? daylight+.064*radiance*smooth(-sunlight*5)*(1-daylight) : daylight*(.15+.85*radiance);
+  // Occlusion is an area fraction. Compress the exposure change so a partial
+  // eclipse dims the landscape without turning midday into another twilight.
+  const moonlight=night ? moonVisibility*radiance*smooth(-sunlight*5) : 0;
+  const day = night ? daylight+.064*moonlight*(1-daylight) : daylight*(.15+.85*radiance**.4);
   // Share solar darkening with the coast caches, leaving ordinary days untouched.
   const eclipseDay = !night && radiance<1 ? Math.round(day*80)/80 : undefined;
   const haze = [0,.08,.41,.4,.49,.23,.48,.36,.48,.57,.66,.75,.65,.83,.69,.12,
@@ -522,8 +548,9 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
     const band = air(seasonal("#caf1eb","#a8e8ee","#f0d8ad","#dbe7eb"), "#354674", "#ec8e82");
     for (let y = 0; y < 148; y += 2)
       rect(0, y, W, 2+overlap, y < 103 ? mix(top, band, y / 103) : mix(band, horizon, (y - 103) / 45));
-    if (day < 1) {
-      c.globalAlpha = (1 - day) * (1 - grey);
+    const starlight=night ? 1-day : 1-Math.min(daylight,smooth(day/.6));
+    if (starlight > 0) {
+      c.globalAlpha = starlight * (1 - grey);
       for (let i = 0; i < (lite?96:180); i++) {
         const x = rand() * W, y = rand() * 123;
         rect(x, y, i % 9 ? 1 : 2, 1, i % 4 ? "#daebff" : "#99badc");
@@ -534,30 +561,36 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
       c.globalAlpha = 1;
     }
   }
-  // A frozen one-tick eclipse previews mid-event. At 18:00 the moon
-  // would otherwise be invisible on the horizon for the entire preview.
-  const orbHour=calendarClock && show && skyMinute!==lightMinute ? clockHour(skyMinute) : hour;
-  const elevation=Math.abs(orbHour===hour ? sunlight : Math.sin((orbHour-6)*Math.PI/12));
-  const progress = (orbHour + (night ? 6 : 18)) % 24 / 12;
-  const sunX = 103 + Math.round(434*progress), sunY = Math.round(141-122*elevation);
-  const solar = night ? "#fff6da" : "#fffad4";
-  const discAlpha=smooth(elevation/.14)*smooth((.49-grey)/.13);
+  // Keep just one signed solar arc from 06:00 to 18:00. The sky painter's
+  // primary disc is the Sun by day and the independently orbiting Moon at night.
+  const elevation=night ? moonPath.elevation : Math.max(0,sunlight);
+  const sunX=night ? moonPath.x : 103+Math.round(434*(hour-6)/12);
+  const sunY=Math.round(141-122*elevation);
+  const solar=night ? "#deefff" : "#fffad4";
+  const clearSky=smooth((.49-grey)/.13);
+  const moonAlpha=moonVisibility*clearSky*(moonHour===hour ? 1-.64*daylight : 1);
+  const discAlpha=night ? moonAlpha : smooth(elevation/.14)*clearSky;
+  const companionMoon=!night && calendarClock && moonAlpha>0 && show?.kind!=="solar"
+    ? {x:moonPath.x,y:Math.round(141-122*moonPath.elevation),alpha:moonAlpha} : null;
+  const reflection=night ? moonlight*clearSky*.54 : discAlpha*radiance;
+  const glow=Math.round(reflection*12)/12;
   const sky = {c,W,H,rect,ellipse,line,poly,mix,light,day,phase,minute,seed:layout.seed,
     weather,climate,gust,still,wind,lite,grey,priorWeather,weatherBlend,opticsEnabled:true};
-  const skyView={...sky,solar,sunX,sunY,night,moon,show,discAlpha,
+  const skyView={...sky,solar,sunX,sunY,night,moon,show,discAlpha,companionMoon,moonVisibility,
     minute:instantStar && (!calendarClock || context.skyMinute==null) ? show.at+(context.shootingProgress??.5) : skyMinute};
   if(neighbor){
     const east=context.place==="east", quant=lite?12:24;
     const mask=(east?paintEastTown:paintWestReef)(canvas,{row:context.harbor,seed:layout.seed,
       ...coastTime,phase,start,tide,weather,climate,lite,still,festival,priorWeather,weatherBlend,eclipseDay,
       services:context.services,trip:context.trip,townLife:context.townLife,lifeSeconds:context.lifeSeconds,riverSeconds,
-      sunX,glow:Math.round(radiance*discAlpha*12)/12,atmosphere:Math.round(grey*quant)/quant});
-    if(discAlpha||show){
+      sunX,glow,atmosphere:Math.round(grey*quant)/quant});
+    if(discAlpha||companionMoon||show){
       c.save();
       if(mask)c.clip(mask);
       else{c.beginPath();c.rect(0,0,W,east?46:89);c.clip()}
       const horizon=east?74:94;
       const reducedSky={...skyView,sunY:Math.round(horizon-(horizon-20)*elevation)};
+      if(companionMoon)reducedSky.companionMoon={...companionMoon,y:Math.round(horizon-(horizon-20)*moonPath.elevation)};
       paintSkyArt(reducedSky);
       if(show?.kind==="rainbow"){c.scale(1,horizon/140);paintOptics(skyView)}
       else if(show?.kind==="halo")paintOptics(reducedSky);
@@ -566,7 +599,7 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
     weatherLayer(paintWeather);
     return;
   }
-  if(discAlpha || show)paintSkyArt(skyView);
+  if(discAlpha || companionMoon || show)paintSkyArt(skyView);
   function weatherLayer(paintLayer){
     // Keep one seeded particle field when only its rate or wind changes.
     // A different crystal habit needs both shapes, even with the same weather code.
@@ -677,19 +710,19 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
   for (let y = sea; y < H; y++) rect(0, y, W, 1+overlap, mix(far, near, Math.pow((y - sea) / (H - sea), .7)));
   rect(0, sea, W, 1, glitter);
   seed = 4321 ^ layout.seed;
-  const shine = tone => discAlpha===1 ? solar : mix(tone,solar,discAlpha);
-  const brightGlitter = discAlpha>0 ? shine(glitter) : glitter;
-  const brightNear = discAlpha>0 ? shine(near) : near;
+  const shine = tone => reflection===1 ? solar : mix(tone,solar,reflection);
+  const brightGlitter = reflection>0 ? shine(glitter) : glitter;
+  const brightNear = reflection>0 ? shine(near) : near;
   let seaFill;
   for (let j = 0; j < (lite?510:1360); j++) {
     const x = rand() * W, y = sea + Math.floor(rand() * 110), f = (y - sea) / 108;
     const w = 1 + rand() * (5 + 14 * f);
     const xx = wrap(x + 16 + Math.sin(phase * .77 + j * 1.2) * (1 + 2 * f + gust*3)
       -((view?.x??320)-320)*(.13+.47*f),660)-16;
-    const reflect = Math.abs(x - sunX) < 12 + rand() * (8 + 48 * f);
+    const reflect = Math.abs(xx - sunX) < 12 + rand() * (8 + 48 * f);
     const alpha = rand() * .29 + .06;
-    const glint=reflect ? discAlpha : 0;
-    c.globalAlpha = alpha*(1-glint)+glint*(.05+.69*radiance)*(1-grey);
+    const glint=reflect ? reflection : 0;
+    c.globalAlpha = alpha*(1-glint)+glint*.74*(1-grey);
     const tone = j % 4 ? (reflect ? brightGlitter : glitter) : (reflect ? brightNear : near);
     if (tone !== seaFill) c.fillStyle = seaFill = tone;
     c.fillRect(Math.round(xx),y,Math.round(w),1);
@@ -764,7 +797,7 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
     paintArchipelagoCoasts(canvas,c,view,{panorama:true,row:context.harbor,seed:layout.seed,
       ...coastTime,phase,start,tide,weather,climate,lite,still,festival,priorWeather,weatherBlend,eclipseDay,
       services:context.services,trip:context.trip,townLife:context.townLife,lifeSeconds:context.lifeSeconds,riverSeconds,
-      sunX,glow:Math.round(radiance*discAlpha*12)/12,atmosphere:Math.round(grey*quant)/quant});
+      sunX,glow,atmosphere:Math.round(grey*quant)/quant});
   }
   let castAdrift;
   if(!view || Math.abs(view.x-320)<=320/view.z+480){
