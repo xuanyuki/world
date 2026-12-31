@@ -76,18 +76,19 @@ function currentFrame() {
   const view=f.slice();view[8]=islandView.weather;
   return view;
 }
+function solarTemperature(at,amp){
+  const h=clockHour(at);
+  const s=Math.max(0,Math.sin((h-6)*Math.PI/12));
+  const heat=h>=6 && h<12 ? 2*s*s-1 : Math.cos(Math.PI*((h+12)%24)/18);
+  return amp*(s*s-.25+.5*heat);
+}
 function climateAt(minute) {
   const rows = data.climate;
   const row = rows?.[islandRecordIndex(rows, minute)];
   if (!row) return null;
   const [k,startTemp,rh,wind,pressure,rate,gust,hail,flake,base,ds=0,ice0=0,di=0,amp=0] = row;
-  const solar=at=>{
-    const h=clockHour(at);
-    const s=Math.max(0,Math.sin((h-6)*Math.PI/12));
-    const heat=h>=6 && h<12 ? 2*s*s-1 : Math.cos(Math.PI*((h+12)%24)/18);
-    return amp*(s*s-.25+.5*heat);
-  };
-  const t=amp ? startTemp+(solar(minute)-solar(k)) : startTemp;
+  const origin=amp?solarTemperature(k,amp):0;
+  const t=amp ? startTemp+(solarTemperature(minute,amp)-origin) : startTemp;
   const amount=(start,change,limit)=>Math.min(limit,Math.max(0,Number((start+(minute-k)*change).toFixed(5))));
   const snow=amount(base,ds,30), ice=amount(ice0,di,1);
   const direction=islandWind(minute,data.habitat?.seed??0,wind);
@@ -97,7 +98,7 @@ function climateAt(minute) {
   const settling=Math.min(base*.0007,.003), halfUnit=.00001/2;
   const snowMelt=snow>0 && change<0 && (t>0 || -change>settling+halfUnit+Number.EPSILON);
   const iceMelt=ice>0 && di<0 && (t>0 || di<-.0002);
-  return {k,t,rh,wind,pressure,rate,gust,hail,flake,snow,ice,direction,ds:change,
+  return {k,t,amp,startTemp,origin,rh,wind,pressure,rate,gust,hail,flake,snow,ice,direction,ds:change,
     thaw:snowMelt || iceMelt};
 }
 // Packet rows are chronological. A rollover can put two snapshots at one tick.
@@ -736,10 +737,39 @@ function cabinStep(room,seconds){
   if(room.task==="shelter" && seconds>1+((room.seed&255)/64)*.3)return "关好窗，在屋里避风";
   return cabinLabels[room.task];
 }
-// Do not project through the next observation when a live packet is late.
+// Track native frame arrivals only. Heartbeats, duplicate packets and the
+// rolling array index must never restart the current six-hour interval.
+let liveSceneClock=null;
+function liveSceneTick(k){
+  const age=Date.now()/1000-data.start-clockElapsed(k), step=clockTickSeconds(k);
+  let c=liveSceneClock;
+  const sameWorld=c && c.start===data.start && c.from===data.clockFrom;
+  if(!moving)return sameWorld && c.k===k?c.tick:k;
+  if(!sameWorld || c.k!==k){
+    const adjacent=sameWorld && c.k+1===k;
+    // Never train on a partial join. Bound the estimate to half a tick
+    // and respond promptly when the transport starts delivering earlier.
+    const sample=Math.max(0,Math.min(step/2,age));
+    const lag=adjacent ? Math.min(sample+.5,.75*(c.lag??sample)+.25*sample) : null;
+    // A very late arrival may start partway in, keeping the catch-up
+    // rate at or below 1.5x. Stable delivery keeps the native rate.
+    const delay=lag??Math.min(sample,step/3);
+    const begin=adjacent?Math.max(0,Math.min(age,delay+step/3)):sample;
+    const offset=adjacent?0:begin;
+    liveSceneClock=c={start:data.start,from:data.clockFrom,k,lag,begin,offset,
+      rate:(step-offset)/(step+delay-begin),tick:k};
+  }
+  // Ease the final half-second into a finite hold. An early packet can always
+  // take over immediately. A late one cannot reveal the next date.
+  const position=c.offset+Math.max(0,age-c.begin)*c.rate;
+  const left=step-position;
+  const seconds=left>=.5?position:step-.5*Math.exp(2*left-1);
+  return c.tick=Math.max(c.tick,k+Math.min(.999999,seconds/step));
+}
 function sceneTick(){
   const k=islandView.minute;
   if(reel)return reel.tick;
+  if(clockIsNew(k) && isNow())return liveSceneTick(k);
   if(!moving || !isNow())return k;
   return Math.max(k,Math.min(k+.999999,clockTickAt(Date.now()/1000-data.start)));
 }
@@ -936,7 +966,8 @@ function updateIslandReadings(f, state) {
   }
   renderOutlook(minute);
   byId("weatherGrid").hidden = !c;
-  number("temperature", c?.t.toFixed(1), "°C");
+  state.temperatureLabel=c?.t.toFixed(1);
+  number("temperature", state.temperatureLabel, "°C");
   number("humidity", c?.rh, "%");
   number("pressure", c?.pressure.toFixed(1), "hPa");
   for (const key of ["wind","gust"]) {
@@ -1135,7 +1166,8 @@ function paint(exact = false, step = 0) {
   const faunaMinute = calendarClock ? tick : reel?.tick ?? (!liveMotion && pod ? pod.at + (pod.until - pod.at)*.45 : islandView.minute + fraction);
   // A one-tick eclipse has zero coverage on its opening edge. Only the
   // sky uses the midpoint in a still image. All records keep the exact tick.
-  const singleStill=calendarClock && show && show.until===show.at+1 && (frozen || (!reel && (!moving || !isNow())));
+  const singleStill=calendarClock && tick===islandView.minute && show && show.until===show.at+1 &&
+    (frozen || (!reel && (!moving || !isNow())));
   const skyMinute=singleStill?show.at+.5:calendarClock?tick:reel?.tick??
     (liveMotion && show && show.at>=data.dailyWeatherFrom?islandView.minute+fraction:lightMinute);
   const shootingProgress=calendarClock && show?skyMinute-show.at:reel && show?reel.tick-show.at:liveMotion?fraction:.5;
@@ -1181,7 +1213,19 @@ function paint(exact = false, step = 0) {
   const weatherBlend = transition || timedWeather ? p*p*(3-2*p) : priorWeather === frame[8] ? 1 : ease;
   const dayBlend = p < 1;
   const priorClimate=transition ? transition.climate : blend?.climate;
-  const climate = dayBlend ? islandPaintClimate(priorClimate, observed, weatherBlend) : observed;
+  let climate = dayBlend ? islandPaintClimate(priorClimate, observed, weatherBlend) : observed;
+  if(calendarClock && observed){
+    // Only solar heating varies within an observation. Keep the sampled
+    // weather, snow and thaw flags, including the existing wind transition.
+    const t=observed.amp ? observed.startTemp+
+      (solarTemperature(skyMinute,observed.amp)-observed.origin) : observed.t;
+    if(climate.t!==t)climate={...climate,t};
+    const label=t.toFixed(1);
+    if(islandView.temperatureLabel!==label){
+      islandView.temperatureLabel=label;
+      number("temperature",label,"°C");
+    }
+  }
   if (blend && progress === 1 && !dayBlend) lightTween = null;
   // Only the animation loop supplies a step. Pulses, exports and repaints never move the clouds.
   if (step) {
