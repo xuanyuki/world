@@ -149,14 +149,29 @@ const decisionReasons=[
   "小路上积了雪","趁早晚鱼群活跃","趁潮位较高下竿","给家里添些鱼",
   "网眼有磨损","潮水高，系紧小船","确认小船系牢","趁夜色晴朗查看塔灯"
 ];
-function islandDecision(minute) {
+const crewTeamJobs={
+  pairNet:{title:"一起补网",tasks:["帮忙撑网","修补网眼"],need:"渔网磨损"},
+  pairRope:{title:"合力加固船缆",tasks:["帮忙牵缆","系稳小船"],need:"系缆需求"},
+  pairSnow:{title:"合力清雪",tasks:["铲雪开路","清扫路面"],need:"小路积雪"}
+};
+function islandDecision(minute, outings) {
   const rows=data.decisions;
   if(!(minute>=data.mindFrom) || !rows?.length)return null;
   const row=rows[islandRecordIndex(rows,minute)];
   if(!row || row.length!==11 || row[0]!==minute-minute%4)return null;
   const hill=habitatAt(minute)?.builds.hut!=null;
+  // The original decision records intent. A later agreement can replace
+  // even a rest day. Keep that day's settlement attached to its actual role.
+  outings??=islandActivities(minute);
   function resident(i) {
     const id=row[i], action=decisionActions[id], energy=row[i+4], amount=row[i+6];
+    const team=outings.find(p=>p.kind===crewRoles[i-1] && crewTeamJobs[p.action]);
+    if(team){
+      const job=crewTeamJobs[team.action];
+      const change=`体力 ${energy}% → ${energy-team.cost}%`;
+      const result=`协作前后，${job.need} ${team.need}% → ${team.need-team.gain}%`;
+      return {action:team.action,energy,task:job.tasks[i-1],load:team.lead?`${change} · ${result}`:change};
+    }
     const topic=[i===1?"巡检需求":"渔网磨损","巡检需求","瞭望需求","巡检需求",
       "小路积雪","储备缺口","渔网磨损","系缆需求"][id];
     const load=id===5 ? `食物储备 ${100-amount}%` : `${topic} ${amount}%`;
@@ -166,6 +181,8 @@ function islandDecision(minute) {
     home:hill ? "守塔人住山坡木屋，渔民住码头旁的木屋" : "两人合住在码头旁的木屋"};
 }
 function outingTitle(person) {
+  const job=crewTeamJobs[person.action];
+  if(job)return person.lead?"守塔人和渔民"+job.title:"";
   if(person.action==="greet")return person.kind==="keeper"?"守塔人和渔民在林边碰面":"";
   return ({inspect:"守塔人巡检",lamp:"守塔人提灯夜巡",look:"守塔人瞭望",fish:"渔民垂钓",net:"渔民补网",sweep:"守塔人扫雪",moor:"渔民检查缆绳"})[person.action];
 }
@@ -241,6 +258,11 @@ function cabinActivity(open,id,token){
 }
 function dailyResidentLife(minute,people,services,trip){
   const k=minute-minute%4, open=residentOpening(k);
+  // The 24-hour window can clip the opening frame but retain both routes.
+  // Replay the recorded pair without guessing any missing indoor schedules.
+  if(!open && !trip && services && people.length===2 &&
+      people[0].action===people[1].action && crewTeamJobs[people[0].action])
+    return {k,rooms:[null,null],outings:people.map(p=>({...p,life:true})),quiet:""};
   if(!open || !services)return;
   const {seed,row}=open, home=Number(habitatAt(minute)?.builds.hut!=null);
   const tokens=crewRoles.map((_,id)=>islandHash(seed,k,0x43414230+id)||1);
@@ -314,9 +336,10 @@ function speciesList(id, value) {
   }));
 }
 function updatePeopleDecision(minute, visible, life) {
+  if(typeof updateCrewHistory==="function")updateCrewHistory(minute,visible);
   const toggle = byId('peopleDecision'), panel = byId('peopleDecisionPanel');
   if (!toggle || !panel) return;
-  const decision = visible && typeof islandDecision === 'function' && islandDecision(minute);
+  const decision = visible && typeof islandDecision === 'function' && islandDecision(minute,life?.outings);
   for(const role of crewRoles){
     const follow=byId(role+"Follow");
     if(follow)follow.hidden=!life;
@@ -357,6 +380,11 @@ function updatePeopleDecision(minute, visible, life) {
       continue;
     }
     const person = decision[role];
+    if(person.task){
+      text(role+"Choice",tripRoles[id]+" · "+person.task);
+      text(role+"Condition",person.load);
+      continue;
+    }
     const room=life?.rooms[id];
     const title = person.action === 'rest' ? tripRoles[id]+'休息' : outingTitle(person);
     text(role + 'Choice', life?.chat?tripRoles[id]+" · 林边碰面":

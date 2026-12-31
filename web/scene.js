@@ -1217,6 +1217,10 @@ function paintIsland(canvas, frame, start, phase = 0, speed = 1, windPhase = pha
   }
   let pierSeconds;
   if(poses){
+    if(poses.length===2 && poses[0]?.grip && poses[1]?.grip){
+      const [a,b]=poses;
+      paintCrewGear(landscape,a.kind==="fisher"?a:b,a.kind==="keeper"?a:b);
+    }
     for(let i=0;i<poses.length;i++){
       const person=poses[i], outing=people[i];
       if(!person)continue;
@@ -1733,14 +1737,17 @@ function islandPersonPose(record, elapsed, layout, waterLine, withRoad = false) 
     const shift = layout?.huts?.[record.home]?.shift;
     if (!Number.isFinite(shift)) return null;
     const life = record.life === true, greet = life && action === "greet";
+    const clearing = life && action === "pairSnow";
+    const pier = life && (action === "pairNet" || action === "pairRope");
+    const pair = clearing || pier;
     if (fisher) {
-      if (hill || (!greet && !["fish", "net", "moor"].includes(action))) return null;
-    } else if (kind !== "keeper" || (!greet && !["inspect", "lamp", "look", "sweep"].includes(action))) return null;
+      if (hill || (!pair && !greet && !["fish", "net", "moor"].includes(action))) return null;
+    } else if (kind !== "keeper" || (!pair && !greet && !["inspect", "lamp", "look", "sweep"].includes(action))) return null;
 
-    // Let the faster fisher clear the shared doorway first and return last.
-    const delay = !hill && !fisher ? 1.8 : 0, time = t - delay;
+    // The person headed to the far end leaves the shared doorway first.
+    const delay = clearing ? (fisher ? 3.4 : 0) : !hill && !fisher ? 1.8 : 0, time = t - delay;
     if (time <= 0) return null;
-    const west = fisher || action === "look" || greet;
+    const west = pier || (!clearing && fisher) || action === "look" || greet;
     const door = (hill ? 369 : 284) + shift;
     const entry = door + (hill || west ? -1 : 1);
     const bend = ((bits >>> 8 & 255) / 255 - .5) * .5;
@@ -1755,16 +1762,19 @@ function islandPersonPose(record, elapsed, layout, waterLine, withRoad = false) 
         // passing the other person as they turn to walk home.
         const x = fisher ? 220 : 233;
         path.push([x, 165.2 + (240 - x) * 3.25 / 27]);
-      } else if (fisher) {
-        const target = action === "moor" ? 134 + spot % 2 : action === "fish" ? 140 + spot % 6 :
+      } else if (fisher || pier) {
+        // Both workers stand between posts on the same row of planks.
+        const target = action === "pairNet" ? (fisher ? 159 : 177) + spot % 3 :
+          action === "pairRope" ? (fisher ? 134 : 151) + spot % 2 :
+          action === "moor" ? 134 + spot % 2 : action === "fish" ? 140 + spot % 6 :
           [159,160,161,162,168,169,170,171,177,178,179,180,185][spot % 13];
         path.push([213, 168.45], [199, 172], [target, 172]);
       } else {
         const stop = 205 + spot % 8;
         path.push([213, 168.45], [stop, 168.55 + (212 - stop) * .2]);
       }
-    } else if (action === "sweep") {
-      const stop = 299 + spot % 13;
+    } else if (action === "sweep" || clearing) {
+      const stop = clearing ? (fisher ? 300 : 315) + spot % 3 : 299 + spot % 13;
       if (hill) path.push(slope, turn);
       else path.push([298, 167]);
       path.push([stop, 167 + (stop - 298) * (bend - 2.5) / 21.5]);
@@ -1781,15 +1791,20 @@ function islandPersonPose(record, elapsed, layout, waterLine, withRoad = false) 
       length += Math.hypot(b[0] - a[0], b[1] - a[1]);
       b[2] = length;
     }
-    const speed = fisher ? (greet ? 7.9 : 9.6) + .7 * pace : hill && west ? 10 + .6 * pace : 6.3 + 1.5 * pace;
-    const d = distance(time, length, speed), working = d === length;
+    // Shared work starts and ends on the same clock, even if the keeper's
+    // return door changes at midday. Ease both ends of each walk as usual.
+    const arrival = pair ? (pier ? 14.4 : 7.2) + (bits >>> 24) / 255 : 0;
+    const speed = pair ? length / (arrival - delay - .5) :
+      fisher ? (greet ? 7.9 : 9.6) + .7 * pace : hill && west ? 10 + .6 * pace : 6.3 + 1.5 * pace;
+    const d = pair && t>=arrival ? length : distance(time, length, speed);
+    const working = pair ? t>=arrival : d===length;
     let i = 1;
     while (path[i][2] < d) i++;
     const [ax, ay, start = 0] = path[i - 1], [bx, by, end] = path[i];
     const u = (d - start) / (end - start);
     const x = Math.round(ax + (bx - ax) * u);
-    const y = fisher && x <= 199 ? 174 - Math.floor((x - 127) / 27) : Math.round(ay + (by - ay) * u);
-    const facesWest = west && !(greet && fisher && elapsed <= 25);
+    const y = (fisher || pier) && x <= 199 ? 174 - Math.floor((x - 127) / 27) : Math.round(ay + (by - ay) * u);
+    const facesWest = pair ? !fisher : west && !(greet && fisher && elapsed <= 25);
     const dir = working ? (facesWest ? -1 : 1) : Math.sign(bx - ax) * (homeward ? -1 : 1);
     const alpha = smooth(Math.min(1, time / 1.2));
     const pose = {kind, x, y, dir, action: working ? action : "walk", seed, seconds: elapsed, alpha};
@@ -1798,7 +1813,7 @@ function islandPersonPose(record, elapsed, layout, waterLine, withRoad = false) 
       // at 50%, even when the hill house changes during this outing.
       const stop = length / speed + .5;
       const half = Math.max(.001, 20 - delay - stop);
-      const span = greet ? 5 : half;
+      const span = pair ? 20 - arrival : greet ? 5 : half;
       const progress = .5 + (elapsed - 20) / (2 * span);
       pose.job = action;
       pose.stride = d * (homeward ? -1 : 1);
@@ -1807,8 +1822,9 @@ function islandPersonPose(record, elapsed, layout, waterLine, withRoad = false) 
       pose.stage = !working ? (homeward ? 4 : 0) :
         greet && (progress < 0 || progress > 1) ? (homeward ? 6 : 5) :
         progress < .22 ? 1 : progress < .78 ? 2 : 3;
+      if (working && pair) pose.grip = crewGrip(pose);
     }
-    if (fisher && !greet) {
+    if (fisher && !greet && !clearing) {
       // Start the egret's flight four pixels before the first plank. Even the
       // nearest net station allows a full flight before the fisher stops.
       const near = time - .25 - (path[path.length - 2][2] - 4) / speed;
@@ -1901,8 +1917,86 @@ const islandWorkSteps = {
   moor:["去查看船缆","查看绳结","拉紧船缆","打结固定","沿栈桥回家"],
   greet:["去林边碰面","挥手招呼","聊聊海况","挥手道别","沿小路回家","在路边等候","看看海面"]
 };
+const crewWorkSteps = {
+  pairNet:{
+    keeper:["去栈桥帮忙","接过网角","撑紧渔网","帮忙叠网","沿小路回家"],
+    fisher:["带网去栈桥","展开渔网","穿梭补网","卷好渔网","带网回家"]
+  },
+  pairRope:{
+    keeper:["去栈桥帮忙","接过缆尾","拉紧船缆","稳住缆尾","沿小路回家"],
+    fisher:["带缆绳去栈桥","理顺船缆","绕桩打结","检查绳结","收绳回家"]
+  },
+  pairSnow:{
+    keeper:["带雪铲出门","探看雪层","铲开积雪","抖落铲上的雪","带雪铲回家"],
+    fisher:["带扫帚出门","扫松雪面","扫净浮雪","掸掉扫帚上的雪","带扫帚回家"]
+  }
+};
 function islandWorkStep(pose) {
-  return islandWorkSteps[pose?.job]?.[pose?.stage] || "";
+  return (islandWorkSteps[pose?.job] ?? crewWorkSteps[pose?.job]?.[pose?.kind])?.[pose?.stage] || "";
+}
+
+// Both hands and the artwork between them use the same sampled coordinates.
+// No integration or independent animation clock, even for a seek into a knot.
+function crewGrip({job,kind,progress,seed,seconds,x,y,dir}){
+  const fisher=kind==="fisher", work=Math.min(1,Math.min(progress,1-progress)/.22);
+  const phase=seconds*3.5+(seed&31), pull=Math.sin(phase);
+  let reach=3, height=5;
+  if(job==="pairNet"){
+    height+=Math.round(work*(2+(fisher?0:Math.sin(phase*.5))));
+  }else if(job==="pairRope"){
+    reach+=Math.round((1-work)+(fisher?0:pull*work));
+    height+=Math.round(fisher?-work*(1+Math.cos(phase)):pull*work);
+  }else{
+    reach+=Math.round(work*(fisher?pull:-pull));
+    height+=Math.round((fisher?0:work*Math.max(0,-Math.cos(phase)))*2);
+  }
+  return {x:x+dir*reach,y:y-height,work,phase};
+}
+
+// The shared gear is behind sleeves and boots. Each worker's fingers and
+// small tools are painted later, so draw order never changes who holds it.
+function paintCrewGear({rect,line,light,ink,lite},fisher,keeper){
+  if(fisher.job!==keeper.job || fisher.seed!==keeper.seed)return;
+  const a=fisher.grip,b=keeper.grip,span=b.x-a.x;
+  const floor=fisher.y, {work,phase}=a;
+  if(fisher.job==="pairNet"){
+    const cord=light("#985737","#5b3f47"), mesh=light("#dfefdf","#b6cbce");
+    const floats=light("#ff6f40","#c95644");
+    const rows=Math.round(work*5);
+    for(let u=0;u<=span;u++){
+      const x=a.x+u, top=Math.round(a.y+(b.y-a.y)*u/span);
+      rect(x,top,1,1,cord);
+      if(u%4===2)rect(x,top-1,2,2,floats);
+      for(let v=1;v<=rows;v++){
+        if((u+v)%4===0 || (u-v)%4===0)rect(x,top+v,1,1,mesh);
+      }
+      if(rows && !(u%2))rect(x,top+rows,1,1,ink);
+    }
+  }else if(fisher.job==="pairRope"){
+    const cord=light("#ffbf6f","#dc9258"), knot=light("#8d482d","#704548");
+    const sag=Math.round((1-work)*3+work*(1+Math.sin(phase)));
+    const x=Math.round((a.x+b.x)/2), y=Math.min(floor-1,Math.round((a.y+b.y)/2)+sag);
+    line(129,171,138,170,cord);
+    line(138,170,a.x,a.y,cord);
+    line(a.x,a.y,x,y,cord);line(x,y,b.x,b.y,cord);
+    // Two turns around the second post, with a short free end.
+    rect(136,170,5,2,knot);rect(137,170,3,1,cord);
+    if(fisher.progress>.32)rect(136,172,4,1,cord);
+    if(fisher.progress>.66)rect(139,170,1,4,cord);
+  }else{
+    // Sweep towards the shovel, then toss a small clump down the near bank.
+    const snow=light("#f9ffff","#d7f1ff"), ice=light("#9bbcd5","#5d7697");
+    const base=fisher.x+8;
+    const depth=Math.round(work*(1.7+.65*Math.sin(phase)));
+    rect(base-2,floor,6,1,ice);
+    if(depth)rect(base-1,floor-depth,4,depth,snow);
+    if(!lite && work>.6){
+      const t=(phase/(2*Math.PI)+.25)%1;
+      const x=base+Math.round(4*t), y=floor+Math.round(4*t-4*Math.sin(Math.PI*t));
+      rect(x,y,2,1,snow);rect(x-1,y+1,1,1,ice);
+      rect(x+2,y-1,1,1,snow);
+    }
+  }
 }
 
 // Read the current pose's cumulative distances, walking back at most eight steps.
@@ -1947,7 +2041,7 @@ function paintIslandPerson(pens, person) {
   function mark(u,h,color,w=1,rows=1) {
     rect(dir===1?x+u:x-u-w+1,y-h,w,rows,color);
   }
-  const {job,stage,progress}=person;
+  const {job,stage,progress,grip}=person;
   // A still of a new outing freezes at the requested pose, including
   // boots, tools and the fishing float. No local animation clock needed.
   const t=(still && !job?0:seconds)+((seed*73)&255)/64;
@@ -1961,7 +2055,7 @@ function paintIslandPerson(pens, person) {
   const talking=chat && (Math.floor((seconds-17.2)/1.4)%2===Number(keeper));
   const nod=chat && !talking && Math.sin((seconds-17.2)*4.49)>.25;
   const lookingUp=stage===2 && job==="lamp";
-  const working=action==="net" || (action==="inspect" && !first && !noting) ||
+  const working=!!grip || action==="net" || (action==="inspect" && !first && !noting) ||
     (action==="sweep" && !wrapping) || action==="moor";
   const lean=hurry || working || noting || nod ? 1 : lookingUp ? -1 : 0;
   const head=rise-Number(working || noting || nod);
@@ -2014,6 +2108,10 @@ function paintIslandPerson(pens, person) {
       mark(5,h+8,linen);
       mark(4,h+6,red);
       mark(2,h-1,slate,2,2);mark(3,h-1,linen);
+    }else if(tool==="shovel"){
+      line(x+dir*2,y-h-4,x+dir*4,y-3-rise,wood);
+      mark(1,h+5,ink,3);mark(2,h+5,red);
+      mark(3,3+rise,slate,3,2);mark(3,2+rise,linen,3);
     }else if(tool==="sweep"){
       line(x+dir*2,y-h-4,x+dir*4,y-4+rise,wood);
       mark(3,4+rise,wood,3);mark(4,4+rise,red);
@@ -2031,6 +2129,54 @@ function paintIslandPerson(pens, person) {
       mark(2,h-1,ink,4,2);mark(3,h-1,rim,2);mark(5,h-1,linen,1,2);
     }
     mark(3,h,hand);
+  }
+
+  function help(){
+    const {x:hx,y:hy,phase,work}=grip;
+    const u=(hx-x)*dir,h=y-hy;
+    // Reach for the line with the far hand. The near hand handles the tool.
+    line(x+dir,y-6,hx,hy,shade);
+    mark(2,6,rim);mark(u,h,hand);
+    const beat=Math.round(Math.sin(phase)*work);
+    if(job==="pairNet"){
+      if(keeper){
+        const low=h-Math.round(work*4);
+        line(x,y-5,hx,y-low,coat);
+        mark(u,low,hand);mark(u+1,low,linen);
+      }else{
+        const thread=4+beat;
+        line(x,y-5,x+dir*3,y-thread,coat);
+        mark(3,thread,hand);mark(4,thread,red,3);
+        mark(5,thread,linen);
+      }
+    }else if(job==="pairRope"){
+      if(keeper){
+        mark(0,5,coat,2);mark(1,4,rim,2);
+        line(hx,hy,x+dir,y-4,linen);mark(1,4,hand);
+        mark(1,3,linen,2);mark(2,2,linen,2);mark(3,3,linen);
+      }else{
+        const turn=3+beat;
+        line(x,y-5,x+dir*3,y-turn,coat);
+        mark(3,turn,hand);mark(4,turn,linen);
+      }
+    }else{
+      const wood=light("#79422a","#502f32"),straw=light("#eab457","#be833c");
+      const tip=keeper?6-beat:5+beat;
+      const lift=keeper?Math.round(3*work*Math.max(0,-Math.cos(phase))):0;
+      const xTip=x+dir*tip, yTip=y-lift-1;
+      const secondX=Math.round((hx+xTip)/2), secondY=Math.round((hy+yTip)/2);
+      line(x+dir,y-6,secondX,secondY,coat);
+      line(hx-dir,hy-2,hx,hy,wood);line(hx,hy,xTip,yTip,wood);
+      rect(secondX,secondY,1,1,hand);mark(u,h,hand);
+      if(keeper){
+        mark(tip-1,lift+1,slate,3,2);
+        mark(tip-1,lift,linen,3);
+        if(lift)mark(tip,lift+2,light("#fbffff","#bad7ed"),2);
+      }else{
+        mark(tip-1,2,wood,3);mark(tip,2,red);
+        mark(tip-1,1,straw,3,2);mark(tip,0,wood);
+      }
+    }
   }
 
   try {
@@ -2096,8 +2242,14 @@ function paintIslandPerson(pens, person) {
     if(rain)mark(lean-1,12+head,linen);
 
     if(moving && !lamp){
-      if(job && job!=="greet")carry(job);
+      if(job==="pairSnow")carry(keeper?"shovel":"sweep");
+      else if(job==="pairNet" || job==="pairRope"){
+        if(keeper)arm(swing,true);
+        else carry(job==="pairNet"?"net":"moor");
+      }else if(job && job!=="greet")carry(job);
       else arm(swing,true);
+    }else if(grip){
+      help();
     }else if(action==="greet"){
       if(stage===5 || stage===6){
         // Wait with hands on hips, then turn together to look offshore.

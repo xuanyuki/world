@@ -162,10 +162,12 @@ td:first-child small{color:var(--muted);margin-left:6px;font-weight:400}
 .lifeGrid #species,.lifeGrid #animals{display:block}
 .lifeGrid #species span,.lifeGrid #animals span{display:inline-block;white-space:nowrap}
 #skyRow dd{align-items:baseline;min-width:0;gap:5px 10px}
-#skyReview{width:7.4em;max-width:100%;min-width:0;height:31px;margin:-5px 0;padding:0 4px;border-radius:7px;border:1px solid var(--line);color:var(--sea);background:var(--paper);font-size:13px;font-weight:550}
-#skyReview option{background:var(--paper);color:var(--ink);font-weight:400}
+#skyReview,#crewReview{width:7.4em;max-width:100%;min-width:0;height:31px;margin:-5px 0;padding:0 4px;border-radius:7px;border:1px solid var(--line);color:var(--sea);background:var(--paper);font-size:13px;font-weight:550}
+#skyReview option,#crewReview option{background:var(--paper);color:var(--ink);font-weight:400}
+#crewReview{width:9.6em;align-self:center;margin:1px 0}
 @media(max-width:850px){
-  #skyReview{height:36px;margin:-4px 0}
+  #skyReview,#crewReview{height:36px}
+  #skyReview{margin:-4px 0}
 }
 @media(max-width:640px){
   .postcard.reviewSky:not(.expanded) .image{padding-top:52px;background:var(--page)}
@@ -809,6 +811,7 @@ html.islandExpanded{overflow:hidden}
         <div id="peopleRow" hidden><dt>人物</dt><dd><span id="peopleActivity"></span>
           <button type="button" id="peopleBack" hidden aria-label="回看上一次人物活动"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8a7 7 0 1 1 1 6M3 3v5h5m2-2v4l3 2"/></svg>上次活动</button>
           <button type="button" id="peopleDecision" hidden aria-expanded="false" aria-controls="peopleDecisionPanel" aria-label="人物决策">决策<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+          <select id="crewReview" aria-label="按岛历日期回看双人协作" title="选择一次协作，跟随主手回放当天" hidden></select>
           <span id="peopleDecisionPanel" hidden role="group" aria-label="人物行动与依据">
             <span id="peopleHome"></span>
             <span class="residentLine"><span id="keeperChoice"></span><span id="keeperStep" class="step"></span>

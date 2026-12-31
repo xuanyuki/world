@@ -20,8 +20,13 @@ jobs:
         run: |
           docker compose config --quiet
           for file in web/*.js web/realtime/*.js; do node --check "$file"; done
+      - name: Verify resident animation and replay controls
+        run: |
+          for file in tests/crew_*.cjs; do node "$file"; done
       - name: Build image
         run: docker compose build
+      - name: Check the bundled runtime, time zone and web assets
+        run: docker compose run --rm --no-deps -v "$PWD/tests:/tests:ro" -e PYTHONPATH=/app/server world python /tests/compose_environment.py
       - name: Run isolated tests
         run: |
           docker compose run --rm --no-deps -v "$PWD/tests:/tests:ro" -e PYTHONPATH=/app/server world python -m unittest discover -s /tests -v
@@ -33,6 +38,29 @@ jobs:
         run: |
           docker compose up -d --force-recreate --wait --wait-timeout 100
           python3 tests/compose_smoke.py "$RUNNER_TEMP/world-identity.json"
+      - name: Package the tested image and verify offline recovery
+        run: |
+          bundle="$RUNNER_TEMP/world-offline"
+          bash tools/pack-offline.sh "$bundle"
+          docker compose down
+          docker image rm world-island:local
+          (
+            cd "$bundle"
+            sha256sum -c SHA256SUMS
+            docker image load -i world-island.tar.gz
+            docker compose up -d --no-build --pull never --wait --wait-timeout 100
+          )
+          python3 tests/compose_smoke.py "$RUNNER_TEMP/world-identity.json"
+      - name: Upload the Linux x86-64 offline bundle
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: world-offline-linux-amd64
+          path: ${{ runner.temp }}/world-offline/
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - name: Collect service logs on failure
         if: failure()
         run: docker compose logs --no-color

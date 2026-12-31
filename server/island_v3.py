@@ -17,6 +17,7 @@ from passage import advance_passage
 import harbor_world
 import town_services
 import island_exchange
+import crew_team
 
 SEASONS = ("春", "夏", "秋", "冬")
 SPEED = 6
@@ -103,7 +104,7 @@ def moment(k):
 
 
 class World:
-    def __init__(self, epoch, day, seed=None):
+    def __init__(self, epoch, day, seed=None, *, crew_from=0):
         self.epoch, self.day = epoch, day
         self.life = copy.deepcopy(seed) if seed is not None else initial_life()
         self.calendar_from = self.life.get("calendarFrom", math.inf)
@@ -111,6 +112,7 @@ class World:
         self.people_from = self.life.get("peopleFrom", math.inf)
         self.people = []
         self.mind_from = self.life.get("mindFrom", math.inf)
+        self.crew_from = crew_from
         self.decisions = []
         self.harbor_from = self.life.get('harborFrom', math.inf)
         self.harbor = []
@@ -293,10 +295,11 @@ class World:
             # waiting list is seen by the relief shift and uses no free seat.
             care = public['care']
             available = care if (not public['waiting'] and public['new'] < 2 * care) else 0
+            hour = (self.epoch / 3600 + 8 + k / 60) % 24
             exchange, visit, note = island_exchange.advance(
                 a.get('exchange'), row, self.last, weather, a['seed'], people=self.people[-2:],
                 decision=decision, festival=holiday, storm=(a.get('climate') or {}).get('storm', 0),
-                hour=(self.epoch / 3600 + 8 + k / 60) % 24, clinic_open=available,
+                hour=hour, clinic_open=available,
                 closed=bool(self.vessels and self.vessels[-1]['until'] > k))
             a['exchange'] = exchange
             if visit is not None:
@@ -314,6 +317,15 @@ class World:
                         a['mind']['stores'] = min(100, a['mind']['stores'] + 12)
                 self.visits.append(visit)
                 self.events.append([moment(k), note])
+            elif k >= self.crew_from and decision and weather:
+                # Preserve the opening decisions. Only today's final routes can
+                # change, after both ferry passengers and greeters are known.
+                today = [trip for trip in self.people[-2:] if trip['at'] == k]
+                team = crew_team.settle(a, decision, today, k, hour, self.last[9], weather[9])
+                if team:
+                    pair, note = team
+                    self.people[len(self.people) - len(today):] = pair
+                    self.events.append([moment(k), note])
             # One compact row per observed date, including any visiting patient.
             self.services.append([k, public['care'], public['market'], public['store'],
                                   public['seen'], public['waiting'], public['balance'], public['new']])
@@ -414,6 +426,7 @@ class World:
                        if self.tick >= self.people_from else {}),
                     **({'mindFrom': self.mind_from, 'decisions': self.decisions.copy()}
                        if self.tick >= self.mind_from else {}),
+                    **({'crewFrom': self.crew_from} if self.tick >= self.crew_from else {}),
                     **({'harborFrom': self.harbor_from, 'harbor': self.harbor.copy()}
                        if self.tick >= self.harbor_from else {}),
                     **({'servicesFrom': self.services_from, 'services': self.services.copy(),

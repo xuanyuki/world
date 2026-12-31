@@ -48,10 +48,23 @@ class Runtime:
                 epoch_ms = round((time.time() if now is None else now) * 1000)
                 db.execute("INSERT INTO progress VALUES (1, ?, -1)", (epoch_ms,))
                 db.execute("INSERT INTO seeds VALUES (0, ?)", (_json(initial_life()),))
-                db.execute("PRAGMA user_version = 1")
-            elif version != 1:
+            if version in (0, 1):
+                # Never replay previously committed decisions under new rules.
+                # A seal may already be durable while its rollover transaction
+                # is still pending. In that case protect the entire sealed day.
+                tick, = db.execute("SELECT tick FROM progress WHERE id=1").fetchone()
+                crew_from = (tick // 4 + 1) * 4
+                day = max(0, tick // DAY)
+                if (self._daily / f"{day:06d}.json.gz").exists():
+                    crew_from = (day + 1) * DAY
+                db.execute("ALTER TABLE progress ADD COLUMN crew_from INTEGER NOT NULL DEFAULT 0")
+                db.execute("UPDATE progress SET crew_from=? WHERE id=1", (crew_from,))
+                db.execute("PRAGMA user_version = 2")
+            elif version != 2:
                 raise ValueError("无法读取此版本的世界数据库")
-            self._epoch_ms, = db.execute("SELECT epoch_ms FROM progress WHERE id=1").fetchone()
+            self._epoch_ms, self.crew_from = db.execute(
+                "SELECT epoch_ms, crew_from FROM progress WHERE id=1"
+            ).fetchone()
             self.start = self._epoch_ms / 1000
 
     def _restore(self):
@@ -60,7 +73,7 @@ class Runtime:
         tick, = self._db.execute("SELECT tick FROM progress WHERE id=1").fetchone()
         day = max(0, tick // DAY)
         seed, = self._db.execute("SELECT payload FROM seeds WHERE day=?", (day,)).fetchone()
-        world = World(self.start, day, json.loads(seed))
+        world = World(self.start, day, json.loads(seed), crew_from=self.crew_from)
         rows = self._db.execute(
             "SELECT payload FROM samples WHERE minute BETWEEN ? AND ? ORDER BY minute",
             (day * DAY // SPEED, tick // SPEED),
@@ -118,7 +131,7 @@ class Runtime:
                 self._seal()
             seed = dict(world.life, entropy=secrets.randbits(64))
             self._db.execute("INSERT INTO seeds VALUES (?, ?)", (day, _json(seed)))
-            self._world = world = World(self.start, day, seed)
+            self._world = world = World(self.start, day, seed, crew_from=self.crew_from)
             self._minutes = []
         self._db.execute("INSERT INTO samples VALUES (?, ?)", (row["minute"], _json(row)))
         world.advance(row, target)

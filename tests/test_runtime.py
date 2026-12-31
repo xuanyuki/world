@@ -128,6 +128,54 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.run_until(86400)["day"], 1)
         self.assertEqual(archive.read_bytes(), saved)
 
+    def start_v1_volume(self):
+        # Reproduce the old progress schema and keep crew rules out of day zero.
+        with self.runtime._db as db:
+            db.execute("ALTER TABLE progress DROP COLUMN crew_from")
+            db.execute("PRAGMA user_version = 1")
+        self.runtime._world.crew_from = DAY
+        return self.run_until(0)
+
+    def test_v1_open_volume_activates_crew_on_next_island_date(self):
+        self.start_v1_volume()
+        before = self.run_until(4 * STEP)
+        self.assertNotIn("crewFrom", before)
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(self.run_until(4 * STEP), before)
+        self.assertEqual(self.sampler.samples, [START])
+        self.assertNotIn("crewFrom", self.run_until(7 * STEP))
+        self.assertEqual(self.run_until(8 * STEP)["crewFrom"], 8)
+        later = self.run_until(12 * STEP)
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(self.runtime._db.execute("PRAGMA user_version").fetchone(), (2,))
+        self.assertEqual(self.runtime.crew_from, 8)
+        self.assertEqual(self.run_until(12 * STEP), later)
+
+    def test_v1_published_volume_survives_interrupted_rollover(self):
+        self.start_v1_volume()
+        seal = self.runtime._seal
+
+        def interrupt_after_seal():
+            seal()
+            raise OSError("rollover interrupted")
+
+        with patch.object(self.runtime, "_seal", interrupt_after_seal):
+            with self.assertRaisesRegex(OSError, "rollover interrupted"):
+                self.run_until(DAY * STEP)
+        archive = self.directory / "daily" / "000000.json.gz"
+        saved = archive.read_bytes()
+        closed = json.loads(gzip.decompress(saved))
+        self.assertEqual(closed["status"], "completed")
+        self.assertNotIn("crewFrom", closed)
+        self.runtime.close()
+        self.open_world()
+        self.assertEqual(self.runtime.crew_from, DAY)
+        current = self.run_until(DAY * STEP)
+        self.assertEqual((current["day"], current["crewFrom"]), (1, DAY))
+        self.assertEqual(archive.read_bytes(), saved)
+
     def test_full_day_live_and_replayed_packets_match(self):
         seed = initial_life()
         live, replay = World(START, 0, seed), World(START, 0, seed)

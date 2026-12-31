@@ -10,7 +10,8 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 ART_FILES = ("visitors.js","shore.js","biodiversity.js","beacon.js","sky_art.js","weather_art.js","vessels.js",
              "archipelago-model.js","nautical.js","festival-mini.js","east-light.js","clinic-art.js",
              "east-town-art.js","west-reef-art.js","exchange-art.js","scene.js")
-UI_FILES = ("realtime/stats.js","journal.js","zoom.js","realtime/controls.js","world-controls.js","realtime/stream.js")
+UI_FILES = ("realtime/stats.js","journal.js","zoom.js","realtime/controls.js","crew-history.js",
+            "world-controls.js","realtime/stream.js")
 PAGE_FILES = ("realtime/index.html","journal.css","journal.html",*ART_FILES,*UI_FILES)
 
 

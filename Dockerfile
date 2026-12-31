@@ -1,10 +1,13 @@
 FROM python:3.13-slim
 
+# POSIX signs are reversed. Beijing is UTC+8 all year, even without tzdata.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PYTHONUTF8=1 \
+    LANG=C.UTF-8 \
     WORLD_BIND=0.0.0.0 \
     WORLD_DATA=/data \
-    TZ=Asia/Shanghai
+    TZ=CST-8
 
 RUN mkdir -p /data && chown 10001:10001 /data
 WORKDIR /app
