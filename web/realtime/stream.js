@@ -311,12 +311,19 @@ if(isRunning()){
     const call=pending={device,active,controller:new AbortController()};
     const sent=Date.now();
     try{
-      const response=await fetch("/presence",{
+      const request={
         // The dashboard defaults to no-referrer. This POST needs a non-null Origin.
         method:"POST",mode:"same-origin",referrerPolicy:"origin",credentials:"omit",redirect:"error",cache:"no-store",
         headers:{"Content-Type":"application/json"},body:JSON.stringify({device,tab,active}),
         keepalive:!active,signal:call.controller.signal
-      });
+      };
+      // A replacement may join while its predecessor's leave is still queued.
+      // Retry only that immutable departure, never the current visit's heartbeat.
+      const retryLeave=!active && visible() ? setTimeout(()=>{
+        if(visible() && Date.now()-sent<lifetime)fetch("/presence",request).catch(()=>{});
+      },1000) : null;
+      const response=await fetch("/presence",request);
+      if(retryLeave!==null && response.ok)clearTimeout(retryLeave);
       if(call!==pending || !active || !response.ok)return;
       const result=await response.json();
       const age=Date.now()-sent;

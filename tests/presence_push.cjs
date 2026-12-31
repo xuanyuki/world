@@ -34,12 +34,31 @@ function fixture(live=true){
     clearInterval:id=>timers.delete(id),clearTimeout:id=>timers.delete(id)
   };
   vm.runInNewContext(script,env);
-  function emit(type){for(const fn of events[type]??[])fn({});}
+  function emit(type){for(const fn of events[type]??[])fn({key:null});}
   const notify=(count,revision,stream=streams.at(-1))=>stream.presence({data:JSON.stringify({count,revision})});
-  return {requests,streams,timers,emit,notify,badge,label};
+  return {requests,streams,timers,emit,notify,badge,label,env};
 }
 (async()=>{
   assert.equal(fixture(false).requests.length,0);
+  for(const acknowledged of [false,true]){
+    const page=fixture();
+    page.env.localStorage.getItem=()=>'f'.repeat(32);
+    page.emit('storage');
+    const [initial,leave,rejoin]=page.requests;
+    assert.equal(leave.body.active,false);
+    assert.equal(leave.body.tab,initial.body.tab);
+    assert.notEqual(leave.body.tab,rejoin.body.tab);
+    if(acknowledged)leave.reply(0,101);
+    await settle();
+    if(acknowledged)assert.ok(!page.timers.has(1000));
+    else {
+      page.timers.get(1000)();
+      assert.deepEqual(page.requests[3].body,leave.body);
+      page.requests[3].reply(0,100);
+    }
+    rejoin.reply(2,102);await settle();
+    assert.equal(page.label.textContent,'2');
+  }
   const {requests,streams,timers,emit,notify,badge,label}=fixture();
   assert.equal(requests.length,1);
   notify(2,101);

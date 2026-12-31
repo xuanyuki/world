@@ -740,27 +740,82 @@ function cabinStep(room,seconds){
 // Track native frame arrivals only. Heartbeats, duplicate packets and the
 // rolling array index must never restart the current six-hour interval.
 let liveSceneClock=null;
+// Keep complete snapshots together so the calendar, journal and scene switch
+// on the same boundary. The transport continues decoding against its own base.
+const earlyFrames=[];
+let frameTimer=null, presentingFrame=null;
+function presentFrame(entry){
+  presentingFrame=entry;
+  try{takePacket(entry.packet)}finally{presentingFrame=null}
+}
+function flushEarlyFrames(){
+  if(!earlyFrames.length)return;
+  clearTimeout(frameTimer);
+  frameTimer=null;
+  const newest=earlyFrames.at(-1);
+  earlyFrames.length=0;
+  presentFrame(newest);
+}
+function remainingFrameSeconds(){
+  const c=liveSceneClock;
+  return (c.k+1-liveSceneTick(c.k))*clockTickSeconds(c.k);
+}
+function scheduleFrame(remaining){
+  const c=liveSceneClock;
+  // Only accelerate once the next observation exists. Stop just short of
+  // the boundary even if the browser runs the timer late.
+  c.bridge={tick:c.tick,start:performance.now()};
+  frameTimer=setTimeout(()=>{
+    frameTimer=null;
+    presentFrame(earlyFrames.shift());
+    if(!earlyFrames.length)return;
+    if(document.hidden || !inView || !moving || liveSceneClock?.k+1!==earlyFrames[0].k)return flushEarlyFrames();
+    scheduleFrame(remainingFrameSeconds());
+  },remaining*1000/1.5);
+}
+function deferLiveFrame(next){
+  if(presentingFrame || !live || !isNow() || next.last<data.last)return false;
+  const tail=earlyFrames.at(-1),c=liveSceneClock;
+  if(tail && next.last<tail.packet.last)return true;
+  const k=lastTick(next);
+  if(!moving || document.hidden || !inView || next.status!=="running" ||
+     !c || c.k!==lastTick(data) || c.from!==next.clockFrom || c.start!==next.start ||
+     k>c.k+2 || (tail && k<tail.k) || (!tail && k!==c.k+1)){
+    if(tail)flushEarlyFrames();
+    return false;
+  }
+  if(tail && k===tail.k){
+    tail.packet=next;
+    return true;
+  }
+  const remaining=tail?0:remainingFrameSeconds();
+  if(!tail && remaining<=.35)return false;
+  earlyFrames.push({k,packet:next,received:Date.now()/1000});
+  if(!tail)scheduleFrame(remaining);
+  return true;
+}
 function liveSceneTick(k){
   const age=Date.now()/1000-data.start-clockElapsed(k), step=clockTickSeconds(k);
   let c=liveSceneClock;
   const sameWorld=c && c.start===data.start && c.from===data.clockFrom;
   if(!moving)return sameWorld && c.k===k?c.tick:k;
   if(!sameWorld || c.k!==k){
-    const adjacent=sameWorld && c.k+1===k;
     // Never train on a partial join. Bound the estimate to half a tick
     // and respond promptly when the transport starts delivering earlier.
-    const sample=Math.max(0,Math.min(step/2,age));
-    const lag=adjacent ? Math.min(sample+.5,.75*(c.lag??sample)+.25*sample) : null;
-    // A very late arrival may start partway in, keeping the catch-up
-    // rate at or below 1.5x. Stable delivery keeps the native rate.
+    const receipt=presentingFrame?.k===k ? presentingFrame.received-data.start-clockElapsed(k) : age;
+    const adjacent=sameWorld && c.k+1===k && receipt<step;
+    const sample=Math.max(0,Math.min(step/2,receipt));
+    const lag=adjacent ? Math.min(sample,.75*(c.lag??sample)+.25*sample) : null;
+    // Bound catch-up without skipping the beginning of an adjacent frame.
     const delay=lag??Math.min(sample,step/3);
-    const begin=adjacent?Math.max(0,Math.min(age,delay+step/3)):sample;
+    const begin=adjacent?Math.max(0,age):sample;
     const offset=adjacent?0:begin;
     liveSceneClock=c={start:data.start,from:data.clockFrom,k,lag,begin,offset,
-      rate:(step-offset)/(step+delay-begin),tick:k};
+      rate:(step-offset)/Math.max(step/1.5,step+delay-begin),tick:k};
   }
-  // Ease the final half-second into a finite hold. An early packet can always
-  // take over immediately. A late one cannot reveal the next date.
+  if(c.bridge)return c.tick=Math.max(c.tick,Math.min(k+.999999,
+    c.bridge.tick+(performance.now()-c.bridge.start)*1.5/(1000*step)));
+  // Ease the final half-second into a finite hold while waiting for evidence.
   const position=c.offset+Math.max(0,age-c.begin)*c.rate;
   const left=step-position;
   const seconds=left>=.5?position:step-.5*Math.exp(2*left-1);
@@ -1271,6 +1326,8 @@ function paint(exact = false, step = 0) {
   if (lite) paintCost = paintCost * .75 + (performance.now() - now) * .25;
 }
 function toggleMotion(redraw = !moving) {
+  if(!moving || document.hidden || !inView)flushEarlyFrames();
+  if(liveSceneClock && !reel && isNow() && liveSceneClock.k!==islandView?.minute)liveSceneClock=null;
   if (passageExpiry!=null) {clearTimeout(passageExpiry);passageExpiry=null;}
   if (loop !== null) clearInterval(loop);
   loop = null;
@@ -1532,7 +1589,7 @@ const islandDayNav=installIslandDayNav();
 // Retain only the visible volume and the latest live packet. Incoming SSE
 // deltas must not replace a selected day's transient tail or restart its clock.
 function holdLivePacket(next){
-  if(!reel || !live)return false;
+  if(!reel || !live)return deferLiveFrame(next);
   if(next.last<pendingPacket.last)return true;
   const old=pendingPacket;
   pendingPacket=next;
@@ -1837,6 +1894,7 @@ function setPlaying(value){
 }
 function replayDates(from,to,{cue,note,place,focus=true,offset=0}={}){
   if(!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from<0 || to<from)return;
+  flushEarlyFrames();
   reel?.request?.abort();
   if(cue!=null && frozen){frozen=false;moving=true;changeRate(rate)}
   pendingPacket??=data;
@@ -1888,6 +1946,7 @@ function seek(i,replay=false,fromBar=false){
   islandView=null;
   index=Math.min(latestIndex(),Math.max(0,i));following=!replay && index===latestIndex();
   refreshFrame();
+  flushEarlyFrames();
   if(was)toggleMotion(true);
 }
 play.onclick=()=>setPlaying(!playing);
@@ -1906,6 +1965,7 @@ if(byId("cueJump"))byId("cueJump").onclick=()=>{
 };
 byId("latest").onclick=()=>{
   if(!live && onlineDates()){location.assign("/");return}
+  flushEarlyFrames();
   // A cancelled archive request must not apply its camera cue to a later replay.
   linkedResident=-1;
   selectedLog=null;

@@ -23,6 +23,34 @@ class PresenceTest(unittest.TestCase):
         self.assertEqual(counter.snapshot(3 + counter.LEASE)['count'], 0)
         self.assertEqual(two['count'], 2)  # Previously published values are immutable.
 
+    def test_departure_overtakes_join_or_heartbeat(self):
+        for joined in (False, True):
+            with self.subTest(joined=joined):
+                counter = Presence()
+                counter.update('shared', 'first', True, now=0)
+                counter.update('other', 'third', True, now=0)
+                if joined:
+                    counter.update('temporary', 'old', True, now=1)
+                counter.update('temporary', 'old', False, now=2)
+                current = counter.update('shared', 'second', True, now=3)
+                self.assertEqual(current['count'], 2)
+                for at in (4, 8, 11):
+                    self.assertIs(counter.update('temporary', 'old', True, now=at), current)
+                    self.assertNotIn(('temporary', 'old'), counter.tabs)
+                self.assertEqual(counter.update('temporary', 'new', True, now=11)['count'], 3)
+                self.assertIsNotNone(counter.tabs.get(('temporary', 'new')))
+
+    def test_departure_history_is_bounded_and_expires(self):
+        counter = Presence()
+        for tab in range(4097):
+            counter.update('device', str(tab), False, now=0)
+        self.assertEqual(len(counter.departed), 4096)
+        self.assertNotIn(('device', '0'), counter.departed)
+        counter.update('device', '1', False, now=1)
+        counter.snapshot(now=counter.LEASE)
+        self.assertFalse(counter.departed)
+        self.assertEqual(counter.update('device', '1', True, now=counter.LEASE)['count'], 1)
+
     def test_broadcast_even_without_pulses(self):
         server = Dashboard(('127.0.0.1', 0), None, None, None)
         server.state = dict(status='running', last=time.time())

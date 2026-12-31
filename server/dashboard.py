@@ -22,6 +22,7 @@ class Presence:
 
     def __init__(self):
         self.tabs = {}
+        self.departed = {}
         self.lock = threading.Lock()
         self.next_expiry = float('inf')
         # A new process must supersede counts cached in reconnecting tabs.
@@ -36,6 +37,9 @@ class Presence:
             self.current = dict(count=count, revision=max(self.current['revision'] + 1, time.time_ns() // 1000))
 
     def _expire(self, now):
+        # Deadlines follow insertion order under the same monotonic clock.
+        while self.departed and next(iter(self.departed.values())) <= now:
+            del self.departed[next(iter(self.departed))]
         if now >= self.next_expiry:
             for key in [key for key, deadline in self.tabs.items() if deadline <= now]:
                 del self.tabs[key]
@@ -59,12 +63,19 @@ class Presence:
                 now = time.monotonic()
             self._expire(now)
             key = device, tab
+            if key in self.departed:
+                return self.current
             if active:
                 if len(self.tabs) >= 4096 and key not in self.tabs:
                     raise OverflowError
                 self.tabs[key] = now + self.LEASE
             else:
                 self.tabs.pop(key, None)
+                # A visit gets a fresh tab ID. Its leave can overtake even the
+                # first POST, so suppress late arrivals for one lease interval.
+                if len(self.departed) >= 4096:
+                    del self.departed[next(iter(self.departed))]
+                self.departed[key] = now + self.LEASE
             self._refresh()
             return self.current
 
